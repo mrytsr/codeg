@@ -50,7 +50,11 @@ import {
 } from "@/lib/custom-agents"
 import { AgentIcon } from "@/components/agent-icon"
 import { AddCustomAgentDialog } from "@/components/settings/add-custom-agent-dialog"
-import { SettingCard, SettingRow } from "@/components/shared/setting-card"
+import {
+  AgentPanelCard,
+  AgentPanelGroup,
+  AgentPanelSaveBar,
+} from "@/components/settings/agent-panel-layout"
 import { CustomAgentMcpToggle } from "@/components/settings/custom-agent-mcp-toggle"
 import { CustomAgentSkillsToggle } from "@/components/settings/custom-agent-skills-toggle"
 import {
@@ -282,6 +286,9 @@ interface AgentDraft {
    * {@link CODEX_DEFAULT_MODE_REQUEST_USER_INPUT_KEY}. */
   codexDefaultModeRequestUserInput: boolean
   codexServiceTierFast: boolean
+  /** Root `suppress_unstable_features_warning` — see
+   * {@link CODEX_SUPPRESS_UNSTABLE_FEATURES_WARNING_KEY}. */
+  codexSuppressUnstableFeaturesWarning: boolean
   /** Sandbox / approval group — the thread defaults codex applies to turns it
    * starts itself (`/goal`, `/review`, `/compact`). Held as plain draft state
    * (not derived from `codexConfigTomlText`) and merged into config.toml
@@ -1672,7 +1679,7 @@ function geminiAuthModeHint(mode: GeminiAuthMode): string {
   if (mode === "custom") {
     return acpText(
       "gemini.hint.custom",
-      "Fill API URL, API Key and Model, mapped to GOOGLE_GEMINI_BASE_URL / GEMINI_API_KEY / GEMINI_MODEL."
+      "Maps to GOOGLE_GEMINI_BASE_URL / GEMINI_API_KEY / GEMINI_MODEL."
     )
   }
   if (mode === "login_google") {
@@ -1988,7 +1995,8 @@ interface CodexTomlImportantValues {
   featureResponsesWebsocketsV2: boolean
   featureSkills: boolean
   featureDefaultModeRequestUserInput: boolean
-  serviceTierFast: boolean
+  serviceTierFast: boolean,
+  suppressUnstableFeaturesWarning: boolean
 }
 
 interface CodexImportantValues {
@@ -2000,7 +2008,8 @@ interface CodexImportantValues {
   supportsWebsockets: boolean
   skills: boolean
   defaultModeRequestUserInput: boolean
-  serviceTierFast: boolean
+  serviceTierFast: boolean,
+  suppressUnstableFeaturesWarning: boolean
 }
 
 const CODEX_DEFAULT_MODEL_PROVIDER = "codeg"
@@ -2038,11 +2047,67 @@ const CODEX_DEFAULT_MODE_REQUEST_USER_INPUT_KEY =
   "default_mode_request_user_input"
 
 /**
+ * Root-table boolean that silences the "Under-development features enabled:
+ * …" warning codex prints on every connect while any `UnderDevelopment`
+ * feature (e.g. {@link CODEX_DEFAULT_MODE_REQUEST_USER_INPUT_KEY}) is on. The
+ * warning text itself names this key; it is a top-level `ConfigToml` field in
+ * codex-cli 0.170.0 (checked against the binary). Default is false, so "off"
+ * removes the key rather than writing `= false`.
+ */
+const CODEX_SUPPRESS_UNSTABLE_FEATURES_WARNING_KEY =
+  "suppress_unstable_features_warning"
+
+/**
  * Header codex reads to decide whether a provider authenticates through the
  * "actor authorization" path. Mirrors `OPENAI_ACTOR_AUTHORIZATION_HEADER` in
  * codex's `model-provider-info` crate.
  */
 const CODEX_ACTOR_AUTHORIZATION_HEADER = "x-openai-actor-authorization"
+
+/**
+ * Provider ids codex builds in (codex 0.165.0, `built_in_model_providers` in
+ * the `model-provider-info` crate); `openai` is the one an Official
+ * Subscription (ChatGPT login) session runs on. A `[model_providers.<id>]`
+ * table for one of them does not change it: `merge_configured_model_providers`
+ * keeps the built-in entry, except that the two Bedrock ids and `gcp` (Google
+ * Cloud Vertex AI, new in 0.165) accept a few fields — and reject the whole
+ * config if any other field, `supports_websockets` included, is set.
+ */
+const CODEX_BUILT_IN_PROVIDER_IDS: ReadonlySet<string> = new Set([
+  "openai",
+  "amazon-bedrock",
+  "amazon-bedrock-runtime",
+  "gcp",
+  "ollama",
+  "lmstudio",
+])
+
+/**
+ * Whether the panel's WebSocket switch means anything for this auth mode and
+ * active provider.
+ *
+ * Since codex 0.116.0 the Responses-over-WebSocket transport is decided by the
+ * active provider's `supports_websockets` alone (the `responses_websockets*`
+ * feature flags are `Stage::Removed` no-ops). The switch writes that key onto
+ * `[model_providers.<active>]`, which only a configured provider reads.
+ *
+ * Official Subscription runs on the built-in OpenAI provider, which already
+ * declares `supports_websockets: true` and cannot be overridden. Worse, the
+ * write path pins `model_provider` before it writes, so the switch used to
+ * move a subscription onto a `[model_providers.codeg]` with an empty
+ * `base_url` — after which every turn failed with "builder error". A
+ * hand-written `model_provider` naming another built-in provider is the same
+ * dead end (see {@link CODEX_BUILT_IN_PROVIDER_IDS}).
+ */
+export function codexWebsocketSwitchApplies(
+  authMode: CodexAuthMode,
+  activeProvider: string
+): boolean {
+  return (
+    authMode !== "chatgpt_subscription" &&
+    !CODEX_BUILT_IN_PROVIDER_IDS.has(activeProvider.trim())
+  )
+}
 
 const CODEX_AUTH_MODES = [
   "api_key",
@@ -2373,6 +2438,48 @@ function parseTomlAssignmentKey(rawLine: string): string | null {
   return key
 }
 
+/**
+ * Boolean value of `rawLine` when it assigns exactly the single key `key` —
+ * bare, `"key"` or `'key'` (all one TOML key) — with an optional trailing
+ * comment, which TOML allows with or without whitespace (`true# note`). `null`
+ * when the line assigns anything else.
+ *
+ * Kept apart from {@link parseTomlAssignmentKey} on purpose: teaching the
+ * shared parser quoted keys widens every scanner that uses it (a quoted
+ * multi-line `model_provider` would then be half-deleted by the root writer).
+ * Only the root boolean switches that need it read and write through this.
+ */
+function parseTomlNamedBooleanAssignment(
+  rawLine: string,
+  key: string
+): boolean | null {
+  const match = rawLine
+    .trim()
+    // `[\s\S]`, not `.`: a comment may hold U+2028/U+2029, which `.` skips.
+    .match(
+      /^("[^"]*"|'[^']*'|[A-Za-z0-9_-]+)\s*=\s*(true|false)\s*(?:#[\s\S]*)?$/
+    )
+  if (!match) return null
+  const written = match[1]
+  const name = /^["']/.test(written) ? written.slice(1, -1) : written
+  return name === key ? match[2] === "true" : null
+}
+
+/** Index of the ROOT-table line that assigns `key` as a boolean in any of
+ *  the spellings {@link parseTomlNamedBooleanAssignment} reads; -1 if none. */
+function findTomlRootBooleanAssignmentIndex(
+  lines: string[],
+  key: string
+): number {
+  const rootEnd = findTomlRootEndIndex(lines)
+  const inString = tomlLinesInsideMultilineString(lines)
+  for (let i = 0; i < rootEnd; i += 1) {
+    if (inString[i]) continue
+    if (parseTomlNamedBooleanAssignment(lines[i], key) !== null) return i
+  }
+  return -1
+}
+
 function parseTomlBooleanAssignment(
   rawLine: string
 ): { key: string; value: boolean } | null {
@@ -2398,6 +2505,7 @@ function extractCodexTomlImportantValues(
   let featureSkills = false
   let featureDefaultModeRequestUserInput = false
   let serviceTierFast = false
+  let suppressUnstableFeaturesWarning = false
   let currentProviderSection: string | null = null
   let inFeaturesSection = false
   // Still above the first section header, i.e. in the implicit root table —
@@ -2444,6 +2552,19 @@ function extractCodexTomlImportantValues(
         assignment.key === "service_tier"
       ) {
         serviceTierFast = assignment.value.toLowerCase() === "fast"
+        continue
+      }
+    }
+
+    // Root table only — the writer only ever edits the root spelling, and
+    // the same key under `[profiles.<name>]` applies to that profile alone.
+    if (inRootTable) {
+      const suppress = parseTomlNamedBooleanAssignment(
+        rawLine,
+        CODEX_SUPPRESS_UNSTABLE_FEATURES_WARNING_KEY
+      )
+      if (suppress !== null) {
+        suppressUnstableFeaturesWarning = suppress
         continue
       }
     }
@@ -2558,6 +2679,7 @@ function extractCodexTomlImportantValues(
     featureSkills,
     featureDefaultModeRequestUserInput,
     serviceTierFast,
+    suppressUnstableFeaturesWarning,
   }
 }
 
@@ -2669,6 +2791,7 @@ export function extractCodexImportantValues(
     skills: toml.featureSkills,
     defaultModeRequestUserInput: toml.featureDefaultModeRequestUserInput,
     serviceTierFast: toml.serviceTierFast,
+    suppressUnstableFeaturesWarning: toml.suppressUnstableFeaturesWarning,
   }
 }
 
@@ -2751,6 +2874,40 @@ function updateTomlRootStringKey(
     lines.splice(Math.max(0, insertAt), 0, lineText)
   }
   return lines.join("\n").trim()
+}
+
+/**
+ * Set (`true`/`false`) or remove (`null`) a ROOT-table boolean key. A new key
+ * goes at the end of the root table — only the assignment line, no separator,
+ * so switching on and back off returns the original text exactly.
+ *
+ * Every other byte is kept: no trimming, and the file's own line ending
+ * (CRLF stays CRLF). Only the one assignment line is added, replaced or
+ * dropped.
+ */
+function updateTomlRootBooleanKey(
+  configTomlText: string,
+  key: string,
+  value: boolean | null
+): string {
+  const eol = configTomlText.includes("\r\n") ? "\r\n" : "\n"
+  const lines = configTomlText.split(/\r?\n/)
+  const assignmentIndex = findTomlRootBooleanAssignmentIndex(lines, key)
+  if (value === null) {
+    if (assignmentIndex >= 0) {
+      lines.splice(assignmentIndex, 1)
+    }
+    return lines.join(eol)
+  }
+
+  const lineText = `${key} = ${value ? "true" : "false"}`
+  if (assignmentIndex >= 0) {
+    lines[assignmentIndex] = lineText
+    return lines.join(eol)
+  }
+  const insertAt = Math.max(0, preferredTomlRootInsertionIndex(lines, key))
+  lines.splice(insertAt, 0, lineText)
+  return lines.join(eol)
 }
 
 function findTomlSectionRange(
@@ -3333,6 +3490,27 @@ export function patchCodexConfigTomlText(
   // only pin a key the CLI ignores; a value already in the file stays as is.
   const trimmed = nextTomlText.trim()
   return trimmed ? `${trimmed}\n` : ""
+}
+
+/**
+ * Turn the root `suppress_unstable_features_warning` key on (`= true`) or off
+ * (removed — upstream default is false).
+ *
+ * Deliberately NOT a {@link patchCodexConfigTomlText} option: that function
+ * re-serializes the root `model` on every call, which can rewrite a model ID
+ * written with escapes or an inline comment. A cosmetic switch must leave
+ * every other line exactly as the user wrote it, down to whitespace and line
+ * endings.
+ */
+export function patchCodexSuppressUnstableFeaturesWarning(
+  configTomlText: string,
+  enabled: boolean
+): string {
+  return updateTomlRootBooleanKey(
+    configTomlText,
+    CODEX_SUPPRESS_UNSTABLE_FEATURES_WARNING_KEY,
+    enabled ? true : null
+  )
 }
 
 /**
@@ -3967,6 +4145,8 @@ function buildAgentDraft(agent: AcpAgentInfo): AgentDraft {
     codexDefaultModeRequestUserInput:
       codexImportant.defaultModeRequestUserInput,
     codexServiceTierFast: codexImportant.serviceTierFast,
+    codexSuppressUnstableFeaturesWarning:
+      codexImportant.suppressUnstableFeaturesWarning,
     ...codexSandboxFields,
     codexSandboxBaseline: codexSandboxBaselineOf(codexSandboxFields),
     codexSandboxShadowed:
@@ -4288,26 +4468,24 @@ export function buildAcpAdapterCheck(
       ],
     }
   }
-  const split = `Codeg drives agents over ACP and the ${adapter.native_label} does not speak ACP, so Codeg needs a separate adapter package, ${adapter.adapter_package}.`
-  const coexist = `It ships its own runtime, never modifies or replaces your ${adapter.native_cmd} command, and reads the same ${adapter.shared_config_dir} — your existing sign-in and settings carry over.`
   const [key, fallback] = installed
     ? sawNative
       ? [
           "adapter.readyWithNative",
-          `Adapter ${adapter.adapter_cmd} is installed — that is what Codeg launches, not your own ${adapter.native_cmd} at ${adapter.native_path}. They are separate packages that coexist, and both read ${adapter.shared_config_dir}.`,
+          `Adapter ${values.adapterCmd} installed; Codeg launches it, not your ${values.nativeCmd} at ${values.nativePath}. Both use the same sign-in and settings in ${values.configDir}.`,
         ]
       : [
           "adapter.ready",
-          `Adapter ${adapter.adapter_cmd} is installed — that is what Codeg launches. It ships its own runtime, so the ${adapter.native_label} is not required.`,
+          `Adapter ${values.adapterCmd} installed; Codeg launches it. The ${values.nativeLabel} isn't required; if installed, both share ${values.configDir}.`,
         ]
     : sawNative
       ? [
           "adapter.missingWithNative",
-          `Found your own ${adapter.native_label} at ${adapter.native_path}. ${split} ${coexist} Install it below.`,
+          `Found ${values.nativeLabel} at ${values.nativePath}, but it doesn't speak ACP, so Codeg needs the adapter ${values.adapterPackage}. It leaves ${values.nativeCmd} untouched and shares ${values.configDir} sign-in and settings. Install it below.`,
         ]
       : [
           "adapter.missing",
-          `${split} It ships its own runtime, so the ${adapter.native_cmd} CLI is not required first; if you do have it, the two coexist and share the same ${adapter.shared_config_dir} sign-in and settings. Install it below.`,
+          `The ${values.nativeLabel} doesn't speak ACP, so Codeg needs the adapter ${values.adapterPackage}. It ships its own runtime, so ${values.nativeCmd} isn't required; if present, both use the same sign-in and settings in ${values.configDir}. Install it below.`,
         ]
 
   return {
@@ -4391,8 +4569,8 @@ export function buildVersionCheck(
             ? "version.systemInstalledUpdatable"
             : "version.systemInstalled",
           agent.supports_self_update
-            ? "{versionText}. Installed with the official installer; Upgrade runs its own updater."
-            : "{versionText}. Installed and updated by its own installer; Codeg launches it as-is.",
+            ? "{versionText}. Official install; Upgrade runs its own updater."
+            : "{versionText}. Managed by its own installer; Codeg launches it as-is.",
           {
             versionText: installed
               ? acpText("version.localOnly", "Local: {localVersion}", {
@@ -4492,7 +4670,7 @@ export function buildVersionCheck(
       status: "warn",
       message: acpText(
         "version.uvxNotReady",
-        "{versionText}. The uv runtime isn't installed — install it from the uv check below to use this agent.",
+        "{versionText}. uv isn't installed; install it via the uv check below.",
         { versionText }
       ),
       fixes: blockedFixes,
@@ -4606,7 +4784,7 @@ export function buildVersionCheck(
       status: "warn",
       message: acpText(
         "version.localUnrecognized",
-        "{versionText}. Local version is not comparable; try upgrade to overwrite install.",
+        "{versionText}. Local version not comparable; upgrade to reinstall.",
         { versionText }
       ),
       fixes: [
@@ -4639,7 +4817,7 @@ export function buildVersionCheck(
       status: "fail",
       message: acpText(
         "version.openCodeV1Unsupported",
-        "{versionText}. OpenCode 1.x is no longer supported: Codeg now runs OpenCode 2. Upgrade to open sessions.",
+        "{versionText}. OpenCode 1.x is unsupported; upgrade to OpenCode 2 to open sessions.",
         { versionText }
       ),
       fixes: [
@@ -4955,31 +5133,31 @@ function ClaudePromptCacheFields({
   const t = useTranslations("AcpAgentSettings")
   const invalid = parseConfigJsonText(configText).error !== null
   return (
-    <div className="space-y-1.5 border-t border-border/60 pt-3">
-      <label className="text-xs font-medium">
-        {t("claude.promptCacheMode")}
-      </label>
-      {CLAUDE_PROMPT_CACHE_SWITCHES.map(({ key, label }) => (
-        <div
-          key={key}
-          className="flex items-center justify-between rounded-md border px-3 py-2"
-        >
-          <label className="text-2xs text-muted-foreground">
-            {t(label)}
-            <code className="ml-1.5 font-mono">{key}</code>
-          </label>
-          <Switch
-            checked={claudePromptCacheOneHourEnabled(configText, key)}
-            disabled={invalid}
-            onCheckedChange={(checked) => onChange(key, checked)}
-            aria-label={t(label)}
-          />
-        </div>
-      ))}
-      <p className="text-2xs text-muted-foreground">
-        {t("claude.promptCacheHint")}
-      </p>
-    </div>
+    <AgentPanelCard
+      title={t("claude.promptCacheMode")}
+      description={t("claude.promptCacheHint")}
+    >
+      <div className="space-y-2">
+        {CLAUDE_PROMPT_CACHE_SWITCHES.map(({ key, label }) => (
+          <div key={key} className="flex items-center justify-between gap-3">
+            <label
+              htmlFor={`claude-prompt-cache-${key}`}
+              className="text-xs text-muted-foreground"
+            >
+              {t(label)}
+              <code className="ml-1.5 font-mono">{key}</code>
+            </label>
+            <Switch
+              id={`claude-prompt-cache-${key}`}
+              checked={claudePromptCacheOneHourEnabled(configText, key)}
+              disabled={invalid}
+              onCheckedChange={(checked) => onChange(key, checked)}
+              aria-label={t(label)}
+            />
+          </div>
+        ))}
+      </div>
+    </AgentPanelCard>
   )
 }
 
@@ -6732,6 +6910,9 @@ export function AcpAgentSettings() {
     return false
   }, [selectedAgent, selectedDraft])
 
+  const selectedMissingModelProvider =
+    selectedNeedsModelProvider && selectedDraft?.modelProviderId == null
+
   const selectedConfigText = selectedDraft?.configText ?? ""
   // Inline validation for `writable_roots`: codex would accept a relative entry
   // and resolve it against CODEX_HOME, so it is surfaced before the save throws.
@@ -8335,6 +8516,8 @@ export function AcpAgentSettings() {
         codexSkills: important.skills,
         codexDefaultModeRequestUserInput: important.defaultModeRequestUserInput,
         codexServiceTierFast: important.serviceTierFast,
+        codexSuppressUnstableFeaturesWarning:
+          important.suppressUnstableFeaturesWarning,
       }))
     },
     [selectedAgent, selectedDraft, updateSelectedDraft]
@@ -8392,6 +8575,8 @@ export function AcpAgentSettings() {
             codexSupportsWebsockets: synced.supportsWebsockets,
             codexDefaultModeRequestUserInput:
               synced.defaultModeRequestUserInput,
+            codexSuppressUnstableFeaturesWarning:
+              synced.suppressUnstableFeaturesWarning,
           }
         })
         return
@@ -8427,6 +8612,8 @@ export function AcpAgentSettings() {
         codexSkills: synced.skills,
         codexDefaultModeRequestUserInput: synced.defaultModeRequestUserInput,
         codexServiceTierFast: synced.serviceTierFast,
+        codexSuppressUnstableFeaturesWarning:
+          synced.suppressUnstableFeaturesWarning,
       }))
     },
     [selectedAgent, selectedDraft, updateSelectedDraft]
@@ -8539,6 +8726,8 @@ export function AcpAgentSettings() {
         codexSkills: synced.skills,
         codexDefaultModeRequestUserInput: synced.defaultModeRequestUserInput,
         codexServiceTierFast: synced.serviceTierFast,
+        codexSuppressUnstableFeaturesWarning:
+          synced.suppressUnstableFeaturesWarning,
         codexAuthJsonText: nextAuth.authJsonText,
         codexConfigTomlText: nextToml,
       }))
@@ -8609,6 +8798,8 @@ export function AcpAgentSettings() {
         codexSkills: synced.skills,
         codexDefaultModeRequestUserInput: synced.defaultModeRequestUserInput,
         codexServiceTierFast: synced.serviceTierFast,
+        codexSuppressUnstableFeaturesWarning:
+          synced.suppressUnstableFeaturesWarning,
         codexConfigTomlText: nextToml,
       }))
     },
@@ -8642,6 +8833,8 @@ export function AcpAgentSettings() {
         codexSkills: synced.skills,
         codexDefaultModeRequestUserInput: synced.defaultModeRequestUserInput,
         codexServiceTierFast: synced.serviceTierFast,
+        codexSuppressUnstableFeaturesWarning:
+          synced.suppressUnstableFeaturesWarning,
         codexConfigTomlText: nextToml,
       }))
     },
@@ -8675,6 +8868,43 @@ export function AcpAgentSettings() {
         codexSkills: synced.skills,
         codexDefaultModeRequestUserInput: synced.defaultModeRequestUserInput,
         codexServiceTierFast: synced.serviceTierFast,
+        codexSuppressUnstableFeaturesWarning:
+          synced.suppressUnstableFeaturesWarning,
+        codexConfigTomlText: nextToml,
+      }))
+    },
+    [selectedAgent, selectedDraft, updateSelectedDraft]
+  )
+
+  const handleCodexSuppressUnstableFeaturesWarningChange = useCallback(
+    (enabled: boolean) => {
+      if (
+        !selectedAgent ||
+        !selectedDraft ||
+        selectedAgent.agent_type !== "codex"
+      )
+        return
+      const nextToml = patchCodexSuppressUnstableFeaturesWarning(
+        selectedDraft.codexConfigTomlText,
+        enabled
+      )
+      const synced = extractCodexImportantValues(
+        selectedDraft.codexAuthJsonText,
+        nextToml
+      )
+      updateSelectedDraft((current) => ({
+        ...current,
+        apiBaseUrl: synced.apiBaseUrl,
+        apiKey: synced.apiKey ?? current.apiKey,
+        model: synced.model,
+        codexModelProvider: synced.modelProvider,
+        codexProviderOptions: synced.providerOptions,
+        codexSupportsWebsockets: synced.supportsWebsockets,
+        codexSkills: synced.skills,
+        codexDefaultModeRequestUserInput: synced.defaultModeRequestUserInput,
+        codexServiceTierFast: synced.serviceTierFast,
+        codexSuppressUnstableFeaturesWarning:
+          synced.suppressUnstableFeaturesWarning,
         codexConfigTomlText: nextToml,
       }))
     },
@@ -9185,84 +9415,85 @@ export function AcpAgentSettings() {
                     )}
                 </div>
 
-                <div className="space-y-2">
-                  <label className="text-xs font-medium">{t("envVars")}</label>
-                  {selectedAgent.agent_type === "zcode" && (
-                    <p className="text-2xs text-muted-foreground">
-                      {t("zcode.runtimeHint")}
-                    </p>
-                  )}
-                  <div className="relative group">
-                    <Textarea
-                      value={selectedDraft.envText}
-                      onChange={(event) => {
-                        updateSelectedDraft((current) => ({
-                          ...current,
-                          envText: event.target.value,
-                        }))
-                      }}
-                      placeholder={"KEY1=VALUE1\nKEY2=VALUE2"}
-                      className="min-h-24"
-                      disabled={selectedGrokSaving}
-                    />
-                    <div className="pointer-events-none absolute inset-0 rounded-md bg-background/10 backdrop-blur-[3px] transition-opacity duration-200 group-focus-within:opacity-0" />
-                  </div>
+                <AgentPanelGroup
+                  title={t("envVars")}
+                  description={
+                    selectedAgent.agent_type === "zcode"
+                      ? t("zcode.runtimeHint")
+                      : undefined
+                  }
+                >
+                  <AgentPanelCard>
+                    <div className="relative group">
+                      <Textarea
+                        value={selectedDraft.envText}
+                        onChange={(event) => {
+                          updateSelectedDraft((current) => ({
+                            ...current,
+                            envText: event.target.value,
+                          }))
+                        }}
+                        placeholder={"KEY1=VALUE1\nKEY2=VALUE2"}
+                        className="min-h-24"
+                        disabled={selectedGrokSaving}
+                      />
+                      <div className="pointer-events-none absolute inset-0 rounded-md bg-background/10 backdrop-blur-[3px] transition-opacity duration-200 group-focus-within:opacity-0" />
+                    </div>
+                  </AgentPanelCard>
                   {/*
                     Backed by the same `envText` draft as the textarea above,
                     not self-persisting: saving on toggle would also commit
                     whatever unsaved edits the textarea happens to hold. One
                     Save button owns both.
                   */}
-                  <div className="flex items-start justify-between gap-3 rounded-md border bg-muted/10 p-3">
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium">
-                        {t("hostTools.label")}
-                      </label>
-                      <p className="text-2xs text-muted-foreground">
-                        {t("hostTools.description")}
-                      </p>
-                    </div>
-                    <Switch
-                      checked={hostToolsAgentModeEnabled(selectedDraft.envText)}
-                      onCheckedChange={(checked) => {
-                        updateSelectedDraft((current) => ({
-                          ...current,
-                          envText: setHostToolsAgentMode(
-                            current.envText,
-                            checked
-                          ),
-                        }))
-                      }}
-                      disabled={selectedGrokSaving}
-                      aria-label={t("hostTools.label")}
-                    />
-                  </div>
-                  {selectedAgent.agent_type === "claude_code" && (
-                    <div className="flex items-start justify-between gap-3 rounded-md border bg-muted/10 p-3">
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium">
-                          {t("claude.thinkingSummaries")}
-                        </label>
-                        <p className="text-2xs text-muted-foreground">
-                          {t("claude.thinkingSummariesHint")}
-                        </p>
-                      </div>
+                  <AgentPanelCard
+                    title={t("hostTools.label")}
+                    description={t("hostTools.description")}
+                    htmlFor="host-tools-agent-mode"
+                    control={
                       <Switch
-                        checked={claudeThinkingSummariesEnabled(
+                        id="host-tools-agent-mode"
+                        checked={hostToolsAgentModeEnabled(
                           selectedDraft.envText
                         )}
                         onCheckedChange={(checked) => {
                           updateSelectedDraft((current) => ({
                             ...current,
-                            envText: setClaudeThinkingSummaries(
+                            envText: setHostToolsAgentMode(
                               current.envText,
                               checked
                             ),
                           }))
                         }}
-                        aria-label={t("claude.thinkingSummaries")}
+                        disabled={selectedGrokSaving}
+                        aria-label={t("hostTools.label")}
                       />
-                    </div>
+                    }
+                  />
+                  {selectedAgent.agent_type === "claude_code" && (
+                    <AgentPanelCard
+                      title={t("claude.thinkingSummaries")}
+                      description={t("claude.thinkingSummariesHint")}
+                      htmlFor="claude-thinking-summaries"
+                      control={
+                        <Switch
+                          id="claude-thinking-summaries"
+                          checked={claudeThinkingSummariesEnabled(
+                            selectedDraft.envText
+                          )}
+                          onCheckedChange={(checked) => {
+                            updateSelectedDraft((current) => ({
+                              ...current,
+                              envText: setClaudeThinkingSummaries(
+                                current.envText,
+                                checked
+                              ),
+                            }))
+                          }}
+                          aria-label={t("claude.thinkingSummaries")}
+                        />
+                      }
+                    />
                   )}
                   <div className="flex justify-end">
                     <Button
@@ -9302,7 +9533,7 @@ export function AcpAgentSettings() {
                       )}
                     </Button>
                   </div>
-                </div>
+                </AgentPanelGroup>
 
                 {selectedAgent.system_instructions_file_path &&
                   (() => {
@@ -9314,18 +9545,11 @@ export function AcpAgentSettings() {
                       selectedDraft.systemInstructionsText !==
                       selectedDraft.systemInstructionsBaseline
                     return (
-                      <div className="space-y-3 rounded-md border bg-muted/10 p-3">
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="agent-system-instructions"
-                            className="text-xs font-medium"
-                          >
-                            {t("systemInstructions.label")}
-                          </label>
-                          <p className="text-2xs text-muted-foreground">
-                            {t("systemInstructions.hint")}
-                          </p>
-                        </div>
+                      <AgentPanelCard
+                        title={t("systemInstructions.label")}
+                        description={t("systemInstructions.hint")}
+                        htmlFor="agent-system-instructions"
+                      >
                         {/* The file name is what tells the user which file
                             this is (CLAUDE.md, GEMINI.md, AGENTS.md …), so a
                             long path gives up its directory, never the name. */}
@@ -9431,7 +9655,7 @@ export function AcpAgentSettings() {
                             )}
                           </Button>
                         </div>
-                      </div>
+                      </AgentPanelCard>
                     )
                   })()}
 
@@ -9738,20 +9962,31 @@ export function AcpAgentSettings() {
                             </div>
                           )}
 
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between rounded-md border px-3 py-2">
-                              <label className="text-2xs text-muted-foreground">
-                                {t("codex.enableWebsocket")}
-                              </label>
-                              <Switch
-                                checked={selectedDraft.codexSupportsWebsockets}
-                                onCheckedChange={
-                                  handleCodexSupportsWebsocketsChange
-                                }
-                                aria-label={t("codex.enableWebsocketAria")}
-                              />
+                          {/* `supports_websockets` on the configured provider —
+                              the only WebSocket knob since codex 0.116.0.
+                              Official Subscription runs on the built-in OpenAI
+                              provider, which already uses WebSockets and
+                              cannot be reconfigured; see
+                              codexWebsocketSwitchApplies. */}
+                          {codexWebsocketSwitchApplies(
+                            selectedDraft.codexAuthMode,
+                            selectedDraft.codexModelProvider
+                          ) ? (
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between rounded-md border px-3 py-2">
+                                <label className="text-2xs text-muted-foreground">
+                                  {t("codex.enableWebsocket")}
+                                </label>
+                                <Switch
+                                  checked={selectedDraft.codexSupportsWebsockets}
+                                  onCheckedChange={
+                                    handleCodexSupportsWebsocketsChange
+                                  }
+                                  aria-label={t("codex.enableWebsocketAria")}
+                                />
+                              </div>
                             </div>
-                          </div>
+                          ) : null}
 
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between rounded-md border px-3 py-2">
@@ -9789,6 +10024,32 @@ export function AcpAgentSettings() {
                             </div>
                             <p className="text-3xs text-muted-foreground">
                               {t("codex.enableDefaultModeRequestUserInputHint")}
+                            </p>
+                          </div>
+
+                          {/* Root `suppress_unstable_features_warning` — silences
+                              the "Under-development features enabled" notice
+                              codex prints on every connect while a flag like
+                              the one above is on. */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between rounded-md border px-3 py-2">
+                              <label className="text-2xs text-muted-foreground">
+                                {t("codex.suppressUnstableFeaturesWarning")}
+                              </label>
+                              <Switch
+                                checked={
+                                  selectedDraft.codexSuppressUnstableFeaturesWarning
+                                }
+                                onCheckedChange={
+                                  handleCodexSuppressUnstableFeaturesWarningChange
+                                }
+                                aria-label={t(
+                                  "codex.suppressUnstableFeaturesWarningAria"
+                                )}
+                              />
+                            </div>
+                            <p className="text-3xs text-muted-foreground">
+                              {t("codex.suppressUnstableFeaturesWarningHint")}
                             </p>
                           </div>
 
@@ -10102,6 +10363,10 @@ supports_websockets = true`}
                             <Button
                               size="sm"
                               onClick={() => {
+                                if (selectedMissingModelProvider) {
+                                  toast.error(t("toasts.modelProviderRequired"))
+                                  return
+                                }
                                 const codexEnvText =
                                   selectedDraft.codexAuthMode ===
                                   "chatgpt_subscription"
@@ -10450,6 +10715,10 @@ supports_websockets = true`}
                             <Button
                               size="sm"
                               onClick={() => {
+                                if (selectedMissingModelProvider) {
+                                  toast.error(t("toasts.modelProviderRequired"))
+                                  return
+                                }
                                 Promise.all([
                                   persistEnv(
                                     selectedAgent.agent_type,
@@ -13542,6 +13811,10 @@ supports_websockets = true`}
                             <Button
                               size="sm"
                               onClick={() => {
+                                if (selectedMissingModelProvider) {
+                                  toast.error(t("toasts.modelProviderRequired"))
+                                  return
+                                }
                                 // When a Claude provider is bound, the on-disk config
                                 // loaded into configText may carry stale model keys
                                 // (e.g. a leftover custom model option) from before the
@@ -14017,58 +14290,52 @@ supports_websockets = true`}
                     </div>
                   </div>
                 ) : selectedAgent.agent_type === "open_code" ? (
-                  <div className="space-y-3 rounded-md border bg-muted/10 p-3">
-                    <div>
-                      <label className="text-xs font-medium">
-                        {t("openCode.configManagement")}
-                      </label>
-                      <p className="mt-1 text-2xs text-muted-foreground">
-                        {t("openCode.configDescription")}
-                      </p>
-                    </div>
-
-                    <div className="grid gap-3 md:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <label className="text-2xs text-muted-foreground">
-                          {t("openCode.mainModel")}
-                        </label>
-                        <OpenCodeModelCombobox
-                          value={selectedOpenCodeConfig?.model ?? ""}
-                          onValueChange={(v) =>
-                            handleOpenCodeFieldChange("model", v)
-                          }
-                          groups={openCodeModelOptions}
-                          placeholder="provider/model-id"
-                        />
+                  <AgentPanelGroup
+                    title={t("openCode.configManagement")}
+                    description={t("openCode.configDescription")}
+                  >
+                    <AgentPanelCard>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <label className="text-2xs text-muted-foreground">
+                            {t("openCode.mainModel")}
+                          </label>
+                          <OpenCodeModelCombobox
+                            value={selectedOpenCodeConfig?.model ?? ""}
+                            onValueChange={(v) =>
+                              handleOpenCodeFieldChange("model", v)
+                            }
+                            groups={openCodeModelOptions}
+                            placeholder="provider/model-id"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="text-2xs text-muted-foreground">
+                            {t("openCode.smallModel")}
+                          </label>
+                          <OpenCodeModelCombobox
+                            value={selectedOpenCodeConfig?.smallModel ?? ""}
+                            onValueChange={(v) =>
+                              handleOpenCodeFieldChange("small_model", v)
+                            }
+                            groups={openCodeModelOptions}
+                            placeholder="provider/model-id"
+                          />
+                        </div>
                       </div>
-                      <div className="space-y-1.5">
-                        <label className="text-2xs text-muted-foreground">
-                          {t("openCode.smallModel")}
-                        </label>
-                        <OpenCodeModelCombobox
-                          value={selectedOpenCodeConfig?.smallModel ?? ""}
-                          onValueChange={(v) =>
-                            handleOpenCodeFieldChange("small_model", v)
-                          }
-                          groups={openCodeModelOptions}
-                          placeholder="provider/model-id"
-                        />
-                      </div>
-                    </div>
+                    </AgentPanelCard>
 
-                    <div className="space-y-2 rounded-md border bg-background/60 p-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-2xs font-medium">
-                          {t("openCode.providerManagement")}
-                        </label>
+                    <AgentPanelCard
+                      title={t("openCode.providerManagement")}
+                      control={
                         <div className="text-2xs text-muted-foreground">
                           {t("openCode.providerCount", {
                             count:
                               selectedOpenCodeConfig?.providerIds.length ?? 0,
                           })}
                         </div>
-                      </div>
-
+                      }
+                    >
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
                           type="button"
@@ -14532,7 +14799,7 @@ supports_websockets = true`}
                                         )
                                       }}
                                     >
-                                      <div className="mt-3 rounded-md border bg-background/50 p-2.5">
+                                      <div className="mt-3 border-t pt-3">
                                         <button
                                           type="button"
                                           className="flex w-full items-center justify-between gap-2 text-left"
@@ -14829,7 +15096,7 @@ supports_websockets = true`}
                           })}
                         </div>
                       )}
-                    </div>
+                    </AgentPanelCard>
 
                     {/*
                       The editor owns the `permission` key and hands back a
@@ -14855,16 +15122,17 @@ supports_websockets = true`}
                       disabled={selectedIsSavingConfig}
                     />
 
-                    <div className="space-y-1.5">
-                      <label className="text-2xs text-muted-foreground">
-                        {t("openCode.nativeJsonConfig")}
-                      </label>
-                      <Textarea
-                        value={selectedDraft.configText}
-                        onChange={(event) => {
-                          handleConfigTextChange(event.target.value)
-                        }}
-                        placeholder={`{
+                    <AgentPanelCard>
+                      <div className="space-y-1.5">
+                        <label className="text-2xs text-muted-foreground">
+                          {t("openCode.nativeJsonConfig")}
+                        </label>
+                        <Textarea
+                          value={selectedDraft.configText}
+                          onChange={(event) => {
+                            handleConfigTextChange(event.target.value)
+                          }}
+                          placeholder={`{
   "$schema": "https://opencode.ai/config.json",
   "model": "google/gemini-3-pro-preview",
   "provider": {
@@ -14875,16 +15143,17 @@ supports_websockets = true`}
     }
   }
 }`}
-                        className="min-h-44 max-h-96 overflow-y-auto font-mono text-xs"
-                      />
-                      {selectedConfigError && (
-                        <div className="rounded-md border border-red-500/30 bg-red-500/5 px-2.5 py-1.5 text-2xs text-red-400">
-                          {selectedConfigError}
-                        </div>
-                      )}
-                    </div>
+                          className="min-h-44 max-h-96 overflow-y-auto font-mono text-xs"
+                        />
+                        {selectedConfigError && (
+                          <div className="rounded-md border border-red-500/30 bg-red-500/5 px-2.5 py-1.5 text-2xs text-red-400">
+                            {selectedConfigError}
+                          </div>
+                        )}
+                      </div>
+                    </AgentPanelCard>
 
-                    <div className="flex justify-end">
+                    <AgentPanelSaveBar>
                       <Button
                         size="sm"
                         onClick={() => {
@@ -14922,17 +15191,13 @@ supports_websockets = true`}
                           </>
                         )}
                       </Button>
-                    </div>
-                  </div>
+                    </AgentPanelSaveBar>
+                  </AgentPanelGroup>
                 ) : selectedAgent.agent_type === "cline" ? (
-                  <div className="space-y-3 rounded-md border bg-muted/10 p-3">
-                    <div>
-                      <label className="text-xs font-medium">Cline</label>
-                      <p className="mt-1 text-2xs text-muted-foreground">
-                        {t("cline.configDescription")}
-                      </p>
-                    </div>
-
+                  <AgentPanelCard
+                    title="Cline"
+                    description={t("cline.configDescription")}
+                  >
                     <div className="space-y-1.5">
                       <label className="text-2xs text-muted-foreground">
                         Provider
@@ -15139,7 +15404,7 @@ supports_websockets = true`}
                       )}
                     </div>
 
-                    <div className="flex items-center justify-end gap-2">
+                    <AgentPanelSaveBar className="flex items-center justify-end gap-2">
                       <Button
                         size="sm"
                         onClick={() => {
@@ -15177,19 +15442,13 @@ supports_websockets = true`}
                           </>
                         )}
                       </Button>
-                    </div>
-                  </div>
+                    </AgentPanelSaveBar>
+                  </AgentPanelCard>
                 ) : selectedAgent.agent_type === "open_claw" ? (
-                  <div className="space-y-3 rounded-md border bg-muted/10 p-3">
-                    <div>
-                      <label className="text-xs font-medium">
-                        {t("openClaw.gatewayConfig")}
-                      </label>
-                      <p className="mt-1 text-2xs text-muted-foreground">
-                        {t("openClaw.gatewayDescription")}
-                      </p>
-                    </div>
-
+                  <AgentPanelCard
+                    title={t("openClaw.gatewayConfig")}
+                    description={t("openClaw.gatewayDescription")}
+                  >
                     <div className="space-y-1.5">
                       <label className="text-2xs text-muted-foreground">
                         Gateway URL
@@ -15277,7 +15536,7 @@ supports_websockets = true`}
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-end gap-2">
+                    <AgentPanelSaveBar className="flex items-center justify-end gap-2">
                       <Button
                         size="sm"
                         onClick={() => {
@@ -15323,213 +15582,206 @@ supports_websockets = true`}
                           </>
                         )}
                       </Button>
-                    </div>
-                  </div>
+                    </AgentPanelSaveBar>
+                  </AgentPanelCard>
                 ) : selectedAgent.agent_type === "hermes" ? (
-                  <div className="space-y-3 rounded-md border bg-muted/10 p-3">
-                    <div>
-                      <label className="text-xs font-medium">
-                        {t("hermes.configManagement")}
-                      </label>
-                      <p className="mt-1 text-2xs text-muted-foreground">
-                        {t("hermes.configDescription")}
-                      </p>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-2xs text-muted-foreground">
-                        {t("hermes.providerLabel")}
-                      </label>
-                      <Select
-                        value={selectedDraft.hermesProvider}
-                        onValueChange={(value) =>
-                          handleHermesFieldChange("hermesProvider", value)
-                        }
-                        disabled={selectedIsSavingConfig}
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent align="start">
-                          {/* Preserve an existing config's provider in the list
-                              even when it's outside the curated table, so the
-                              dropdown shows the real value instead of going blank. */}
-                          {selectedDraft.hermesProvider &&
-                            !HERMES_PROVIDERS.some(
-                              (p) => p.id === selectedDraft.hermesProvider
-                            ) && (
-                              <SelectItem value={selectedDraft.hermesProvider}>
-                                {selectedDraft.hermesProvider}
-                              </SelectItem>
-                            )}
-                          {(
-                            [
-                              ["apiKey", t("hermes.groupApiKey")],
-                              ["oauth", t("hermes.groupOauth")],
-                              ["aws", t("hermes.groupAws")],
-                            ] as const
-                          ).map(([kind, groupLabel]) => {
-                            const items = HERMES_PROVIDERS.filter(
-                              (p) => p.kind === kind
-                            )
-                            if (items.length === 0) return null
-                            return (
-                              <SelectGroup key={kind}>
-                                <SelectLabel>{groupLabel}</SelectLabel>
-                                {items.map((provider) => (
-                                  <SelectItem
-                                    key={provider.id}
-                                    value={provider.id}
-                                  >
-                                    {provider.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectGroup>
-                            )
-                          })}
-                        </SelectContent>
-                      </Select>
-                      <p className="text-2xs text-muted-foreground">
-                        {t("hermes.providerHint")}
-                      </p>
-                    </div>
-
-                    {selectedHermesProviderOption?.kind === "apiKey" && (
+                  <AgentPanelGroup
+                    title={t("hermes.configManagement")}
+                    description={t("hermes.configDescription")}
+                  >
+                    <AgentPanelCard>
                       <div className="space-y-1.5">
                         <label className="text-2xs text-muted-foreground">
-                          API Key
+                          {t("hermes.providerLabel")}
                         </label>
-                        <div className="flex items-center gap-2">
+                        <Select
+                          value={selectedDraft.hermesProvider}
+                          onValueChange={(value) =>
+                            handleHermesFieldChange("hermesProvider", value)
+                          }
+                          disabled={selectedIsSavingConfig}
+                        >
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent align="start">
+                            {/* Preserve an existing config's provider in the list
+                              even when it's outside the curated table, so the
+                              dropdown shows the real value instead of going blank. */}
+                            {selectedDraft.hermesProvider &&
+                              !HERMES_PROVIDERS.some(
+                                (p) => p.id === selectedDraft.hermesProvider
+                              ) && (
+                                <SelectItem
+                                  value={selectedDraft.hermesProvider}
+                                >
+                                  {selectedDraft.hermesProvider}
+                                </SelectItem>
+                              )}
+                            {(
+                              [
+                                ["apiKey", t("hermes.groupApiKey")],
+                                ["oauth", t("hermes.groupOauth")],
+                                ["aws", t("hermes.groupAws")],
+                              ] as const
+                            ).map(([kind, groupLabel]) => {
+                              const items = HERMES_PROVIDERS.filter(
+                                (p) => p.kind === kind
+                              )
+                              if (items.length === 0) return null
+                              return (
+                                <SelectGroup key={kind}>
+                                  <SelectLabel>{groupLabel}</SelectLabel>
+                                  {items.map((provider) => (
+                                    <SelectItem
+                                      key={provider.id}
+                                      value={provider.id}
+                                    >
+                                      {provider.label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectGroup>
+                              )
+                            })}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-2xs text-muted-foreground">
+                          {t("hermes.providerHint")}
+                        </p>
+                      </div>
+
+                      {selectedHermesProviderOption?.kind === "apiKey" && (
+                        <div className="space-y-1.5">
+                          <label className="text-2xs text-muted-foreground">
+                            API Key
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <Input
+                              type={
+                                showApiKeys[selectedAgent.agent_type]
+                                  ? "text"
+                                  : "password"
+                              }
+                              value={selectedDraft.apiKey}
+                              onChange={(event) =>
+                                handleHermesFieldChange(
+                                  "apiKey",
+                                  event.target.value
+                                )
+                              }
+                              placeholder="sk-..."
+                              disabled={selectedIsSavingConfig}
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setShowApiKeys((prev) => ({
+                                  ...prev,
+                                  [selectedAgent.agent_type]:
+                                    !prev[selectedAgent.agent_type],
+                                }))
+                              }}
+                              title={
+                                showApiKeys[selectedAgent.agent_type]
+                                  ? t("actions.hideApiKey")
+                                  : t("actions.showApiKey")
+                              }
+                            >
+                              {showApiKeys[selectedAgent.agent_type] ? (
+                                <EyeOff className="h-3.5 w-3.5" />
+                              ) : (
+                                <Eye className="h-3.5 w-3.5" />
+                              )}
+                            </Button>
+                          </div>
+                          <p className="text-2xs text-muted-foreground">
+                            {t("hermes.apiKeyHint")}
+                          </p>
+                        </div>
+                      )}
+
+                      {selectedHermesProviderOption?.needsBaseUrl && (
+                        <div className="space-y-1.5">
+                          <label className="text-2xs text-muted-foreground">
+                            API URL
+                          </label>
                           <Input
-                            type={
-                              showApiKeys[selectedAgent.agent_type]
-                                ? "text"
-                                : "password"
-                            }
-                            value={selectedDraft.apiKey}
+                            value={selectedDraft.apiBaseUrl}
                             onChange={(event) =>
                               handleHermesFieldChange(
-                                "apiKey",
+                                "apiBaseUrl",
                                 event.target.value
                               )
                             }
-                            placeholder="sk-..."
+                            placeholder="https://api.example.com/v1"
                             disabled={selectedIsSavingConfig}
                           />
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setShowApiKeys((prev) => ({
-                                ...prev,
-                                [selectedAgent.agent_type]:
-                                  !prev[selectedAgent.agent_type],
-                              }))
-                            }}
-                            title={
-                              showApiKeys[selectedAgent.agent_type]
-                                ? t("actions.hideApiKey")
-                                : t("actions.showApiKey")
-                            }
-                          >
-                            {showApiKeys[selectedAgent.agent_type] ? (
-                              <EyeOff className="h-3.5 w-3.5" />
-                            ) : (
-                              <Eye className="h-3.5 w-3.5" />
-                            )}
-                          </Button>
                         </div>
-                        <p className="text-2xs text-muted-foreground">
-                          {t("hermes.apiKeyHint")}
-                        </p>
-                      </div>
-                    )}
+                      )}
 
-                    {selectedHermesProviderOption?.needsBaseUrl && (
                       <div className="space-y-1.5">
                         <label className="text-2xs text-muted-foreground">
-                          API URL
+                          {t("hermes.modelName")}
                         </label>
-                        <Input
-                          value={selectedDraft.apiBaseUrl}
-                          onChange={(event) =>
-                            handleHermesFieldChange(
-                              "apiBaseUrl",
-                              event.target.value
-                            )
+                        <ModelIdInputWithFetch
+                          value={selectedDraft.model}
+                          onChange={(value) =>
+                            handleHermesFieldChange("model", value)
                           }
-                          placeholder="https://api.example.com/v1"
+                          state={hermesProviderModels}
+                          placeholder="moonshotai/kimi-k2"
                           disabled={selectedIsSavingConfig}
                         />
                       </div>
-                    )}
 
-                    <div className="space-y-1.5">
-                      <label className="text-2xs text-muted-foreground">
-                        {t("hermes.modelName")}
-                      </label>
-                      <ModelIdInputWithFetch
-                        value={selectedDraft.model}
-                        onChange={(value) =>
-                          handleHermesFieldChange("model", value)
-                        }
-                        state={hermesProviderModels}
-                        placeholder="moonshotai/kimi-k2"
-                        disabled={selectedIsSavingConfig}
-                      />
-                    </div>
-
-                    {selectedHermesProviderOption?.kind === "oauth" && (
-                      <p className="text-2xs text-muted-foreground">
-                        {t("hermes.oauthHint")}
-                      </p>
-                    )}
-
-                    {selectedHermesProviderOption?.kind === "aws" && (
-                      <p className="text-2xs text-muted-foreground">
-                        {t("hermes.awsHint")}
-                      </p>
-                    )}
-
-                    {!selectedHermesProviderOption && (
-                      <p className="text-2xs text-amber-600 dark:text-amber-500">
-                        {t("hermes.unsupportedProvider")}
-                      </p>
-                    )}
-
-                    <div className="flex justify-end">
-                      <Button
-                        size="sm"
-                        onClick={() => handleSaveHermesConfig("structured")}
-                        disabled={
-                          selectedIsSavingConfig ||
-                          !selectedHermesProviderOption
-                        }
-                      >
-                        {selectedIsSavingConfig ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            {t("actions.saving")}
-                          </>
-                        ) : (
-                          <>
-                            <Save className="h-3.5 w-3.5" />
-                            {t("actions.saveHermesConfig")}
-                          </>
-                        )}
-                      </Button>
-                    </div>
-
-                    <div className="space-y-2 rounded-md border p-3">
-                      <div>
-                        <label className="text-2xs font-medium">
-                          {t("hermes.setupTitle")}
-                        </label>
-                        <p className="mt-1 text-2xs text-muted-foreground">
-                          {t("hermes.setupHint")}
+                      {selectedHermesProviderOption?.kind === "oauth" && (
+                        <p className="text-2xs text-muted-foreground">
+                          {t("hermes.oauthHint")}
                         </p>
-                      </div>
+                      )}
+
+                      {selectedHermesProviderOption?.kind === "aws" && (
+                        <p className="text-2xs text-muted-foreground">
+                          {t("hermes.awsHint")}
+                        </p>
+                      )}
+
+                      {!selectedHermesProviderOption && (
+                        <p className="text-2xs text-amber-600 dark:text-amber-500">
+                          {t("hermes.unsupportedProvider")}
+                        </p>
+                      )}
+
+                      <AgentPanelSaveBar>
+                        <Button
+                          size="sm"
+                          onClick={() => handleSaveHermesConfig("structured")}
+                          disabled={
+                            selectedIsSavingConfig ||
+                            !selectedHermesProviderOption
+                          }
+                        >
+                          {selectedIsSavingConfig ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              {t("actions.saving")}
+                            </>
+                          ) : (
+                            <>
+                              <Save className="h-3.5 w-3.5" />
+                              {t("actions.saveHermesConfig")}
+                            </>
+                          )}
+                        </Button>
+                      </AgentPanelSaveBar>
+                    </AgentPanelCard>
+
+                    <AgentPanelCard
+                      title={t("hermes.setupTitle")}
+                      description={t("hermes.setupHint")}
+                    >
                       {hermesCanUseNativeSetup && (
                         <div className="flex flex-wrap items-center gap-2">
                           <Button
@@ -15589,51 +15841,53 @@ supports_websockets = true`}
                           </Button>
                         </div>
                       )}
-                    </div>
+                    </AgentPanelCard>
 
-                    <details className="rounded-md border p-3">
-                      <summary className="cursor-pointer text-2xs font-medium text-muted-foreground">
-                        {t("hermes.advancedTitle")}
-                      </summary>
-                      <div className="mt-2 space-y-2">
-                        <p className="text-2xs text-muted-foreground">
-                          {t("hermes.rawConfigHint")}
-                        </p>
-                        <Textarea
-                          value={selectedDraft.hermesConfigYaml}
-                          onChange={(event) =>
-                            handleHermesFieldChange(
-                              "hermesConfigYaml",
-                              event.target.value
-                            )
-                          }
-                          placeholder={`model:\n  provider: openrouter\n  default: moonshotai/kimi-k2`}
-                          className="min-h-40 max-h-80 font-mono text-xs"
-                          disabled={selectedIsSavingConfig}
-                        />
-                        <div className="flex justify-end">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleSaveHermesConfig("raw")}
+                    <AgentPanelCard>
+                      <details>
+                        <summary className="cursor-pointer text-xs font-medium">
+                          {t("hermes.advancedTitle")}
+                        </summary>
+                        <div className="mt-2 space-y-2">
+                          <p className="text-2xs text-muted-foreground">
+                            {t("hermes.rawConfigHint")}
+                          </p>
+                          <Textarea
+                            value={selectedDraft.hermesConfigYaml}
+                            onChange={(event) =>
+                              handleHermesFieldChange(
+                                "hermesConfigYaml",
+                                event.target.value
+                              )
+                            }
+                            placeholder={`model:\n  provider: openrouter\n  default: moonshotai/kimi-k2`}
+                            className="min-h-40 max-h-80 font-mono text-xs"
                             disabled={selectedIsSavingConfig}
-                          >
-                            {selectedIsSavingConfig ? (
-                              <>
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                {t("actions.saving")}
-                              </>
-                            ) : (
-                              <>
-                                <Save className="h-3.5 w-3.5" />
-                                {t("hermes.saveRawConfig")}
-                              </>
-                            )}
-                          </Button>
+                          />
+                          <div className="flex justify-end">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleSaveHermesConfig("raw")}
+                              disabled={selectedIsSavingConfig}
+                            >
+                              {selectedIsSavingConfig ? (
+                                <>
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  {t("actions.saving")}
+                                </>
+                              ) : (
+                                <>
+                                  <Save className="h-3.5 w-3.5" />
+                                  {t("hermes.saveRawConfig")}
+                                </>
+                              )}
+                            </Button>
+                          </div>
                         </div>
-                      </div>
-                    </details>
-                  </div>
+                      </details>
+                    </AgentPanelCard>
+                  </AgentPanelGroup>
                 ) : selectedAgent.agent_type === "code_buddy" ? (
                   <CodeBuddyConfigPanel
                     agent={selectedAgent}
@@ -15866,110 +16120,108 @@ supports_websockets = true`}
                     onSaved={refreshAgents}
                   />
                 ) : selectedAgent.agent_type === "grok" ? (
-                  <div className="space-y-3 rounded-md border bg-muted/10 p-3">
-                    <div>
-                      <label className="text-xs font-medium">
-                        {t("configManagement")}
-                      </label>
-                      <p className="mt-1 text-2xs text-muted-foreground">
-                        {t("grok.configDescription")}
-                      </p>
-                    </div>
-
+                  <AgentPanelGroup
+                    title={t("configManagement")}
+                    description={t("grok.configDescription")}
+                  >
                     {/* Structured controls — mode + reasoning effort */}
-                    <div className="grid gap-3 md:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <label className="text-2xs text-muted-foreground">
-                          {t("grok.permissionModeLabel")}
-                        </label>
-                        <Select
-                          value={selectedDraft.grokPermissionMode || GROK_UNSET}
-                          disabled={grokSaving}
-                          onValueChange={(value) =>
-                            updateSelectedDraft((current) => ({
-                              ...current,
-                              grokPermissionMode:
-                                value === GROK_UNSET ? "" : value,
-                            }))
-                          }
-                        >
-                          <SelectTrigger
-                            className="w-full"
-                            aria-label={t("grok.permissionModeLabel")}
+                    <AgentPanelCard>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <label className="text-2xs text-muted-foreground">
+                            {t("grok.permissionModeLabel")}
+                          </label>
+                          <Select
+                            value={
+                              selectedDraft.grokPermissionMode || GROK_UNSET
+                            }
+                            disabled={grokSaving}
+                            onValueChange={(value) =>
+                              updateSelectedDraft((current) => ({
+                                ...current,
+                                grokPermissionMode:
+                                  value === GROK_UNSET ? "" : value,
+                              }))
+                            }
                           >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value={GROK_UNSET}>
-                              {t("grok.optionDefault")}
-                            </SelectItem>
-                            <SelectItem value="default">
-                              {t("grok.permissionDefault")}
-                            </SelectItem>
-                            <SelectItem value="acceptEdits">
-                              {t("grok.permissionAcceptEdits")}
-                            </SelectItem>
-                            <SelectItem value="auto">
-                              {t("grok.permissionAuto")}
-                            </SelectItem>
-                            <SelectItem value="bypassPermissions">
-                              {t("grok.permissionAlwaysApprove")}
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
+                            <SelectTrigger
+                              className="w-full"
+                              aria-label={t("grok.permissionModeLabel")}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={GROK_UNSET}>
+                                {t("grok.optionDefault")}
+                              </SelectItem>
+                              <SelectItem value="default">
+                                {t("grok.permissionDefault")}
+                              </SelectItem>
+                              <SelectItem value="acceptEdits">
+                                {t("grok.permissionAcceptEdits")}
+                              </SelectItem>
+                              <SelectItem value="auto">
+                                {t("grok.permissionAuto")}
+                              </SelectItem>
+                              <SelectItem value="bypassPermissions">
+                                {t("grok.permissionAlwaysApprove")}
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
 
-                      <div className="space-y-1.5">
-                        <label className="text-2xs text-muted-foreground">
-                          {t("grok.reasoningEffortLabel")}
-                        </label>
-                        <Select
-                          value={
-                            selectedDraft.grokReasoningEffort || GROK_UNSET
-                          }
-                          disabled={grokSaving}
-                          onValueChange={(value) =>
-                            updateSelectedDraft((current) => ({
-                              ...current,
-                              grokReasoningEffort:
-                                value === GROK_UNSET ? "" : value,
-                            }))
-                          }
-                        >
-                          <SelectTrigger
-                            className="w-full"
-                            aria-label={t("grok.reasoningEffortLabel")}
+                        <div className="space-y-1.5">
+                          <label className="text-2xs text-muted-foreground">
+                            {t("grok.reasoningEffortLabel")}
+                          </label>
+                          <Select
+                            value={
+                              selectedDraft.grokReasoningEffort || GROK_UNSET
+                            }
+                            disabled={grokSaving}
+                            onValueChange={(value) =>
+                              updateSelectedDraft((current) => ({
+                                ...current,
+                                grokReasoningEffort:
+                                  value === GROK_UNSET ? "" : value,
+                              }))
+                            }
                           >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value={GROK_UNSET}>
-                              {t("grok.optionDefault")}
-                            </SelectItem>
-                            <SelectItem value="low">
-                              {t("grok.effortLow")}
-                            </SelectItem>
-                            <SelectItem value="medium">
-                              {t("grok.effortMedium")}
-                            </SelectItem>
-                            <SelectItem value="high">
-                              {t("grok.effortHigh")}
-                            </SelectItem>
-                            <SelectItem value="xhigh">
-                              {t("grok.effortXhigh")}
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
+                            <SelectTrigger
+                              className="w-full"
+                              aria-label={t("grok.reasoningEffortLabel")}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={GROK_UNSET}>
+                                {t("grok.optionDefault")}
+                              </SelectItem>
+                              <SelectItem value="low">
+                                {t("grok.effortLow")}
+                              </SelectItem>
+                              <SelectItem value="medium">
+                                {t("grok.effortMedium")}
+                              </SelectItem>
+                              <SelectItem value="high">
+                                {t("grok.effortHigh")}
+                              </SelectItem>
+                              <SelectItem value="xhigh">
+                                {t("grok.effortXhigh")}
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
                       </div>
-                    </div>
+                    </AgentPanelCard>
 
                     {/* Authentication — method selector + method-specific body.
                         Mirrors the Cursor panel: an explicit choice between the
                         `grok login` subscription and an XAI_API_KEY, recognized
                         on load via inferGrokMode and recorded as GROK_AUTH_MODE. */}
-                    <div className="space-y-2.5 rounded-md border p-2.5">
+                    <AgentPanelCard>
                       <div className="space-y-1.5">
-                        <label className="text-2xs font-medium">
+                        <label className="text-xs font-medium">
                           {t("grok.authTitle")}
                         </label>
                         <Select
@@ -16099,23 +16351,17 @@ supports_websockets = true`}
                           </p>
                         </div>
                       ) : null}
-                    </div>
+                    </AgentPanelCard>
 
                     {/* Custom model (BYO endpoint) → [model.<id>] + [models].default.
                         Only shown (and saved) in the `custom` auth method: a model
                         id registers a custom Grok model as the default; the other
                         methods omit the codeg-managed block. */}
                     {selectedDraft.grokAuthMode === "custom" ? (
-                      <div className="space-y-2.5 rounded-md border p-2.5">
-                        <div>
-                          <label className="text-2xs font-medium">
-                            {t("grok.customModelTitle")}
-                          </label>
-                          <p className="mt-1 text-2xs text-muted-foreground">
-                            {t("grok.customModelHint")}
-                          </p>
-                        </div>
-
+                      <AgentPanelCard
+                        title={t("grok.customModelTitle")}
+                        description={t("grok.customModelHint")}
+                      >
                         <div className="space-y-1.5">
                           <label className="text-2xs text-muted-foreground">
                             {t("grok.customModelIdLabel")}
@@ -16344,89 +16590,93 @@ supports_websockets = true`}
                               : t("grok.customReasoningEffortsHint")}
                           </p>
                         </div>
-                      </div>
+                      </AgentPanelCard>
                     ) : null}
 
                     {/* Compaction — session-global auto-compact threshold. */}
-                    <div className="space-y-1.5">
-                      <label className="text-2xs text-muted-foreground">
-                        {t("grok.autoCompactLabel")}
-                      </label>
-                      <Input
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        max={100}
-                        value={selectedDraft.grokAutoCompactThreshold}
-                        onChange={(event) =>
-                          updateSelectedDraft((current) => ({
-                            ...current,
-                            grokAutoCompactThreshold: event.target.value,
-                          }))
-                        }
-                        placeholder="85"
-                        aria-label={t("grok.autoCompactLabel")}
-                        disabled={grokSaving}
-                      />
-                      <p className="text-2xs text-muted-foreground">
-                        {t("grok.autoCompactHint")}
-                      </p>
-                    </div>
+                    <AgentPanelCard>
+                      <div className="space-y-1.5">
+                        <label className="text-2xs text-muted-foreground">
+                          {t("grok.autoCompactLabel")}
+                        </label>
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={100}
+                          value={selectedDraft.grokAutoCompactThreshold}
+                          onChange={(event) =>
+                            updateSelectedDraft((current) => ({
+                              ...current,
+                              grokAutoCompactThreshold: event.target.value,
+                            }))
+                          }
+                          placeholder="85"
+                          aria-label={t("grok.autoCompactLabel")}
+                          disabled={grokSaving}
+                        />
+                        <p className="text-2xs text-muted-foreground">
+                          {t("grok.autoCompactHint")}
+                        </p>
+                      </div>
+                    </AgentPanelCard>
 
                     {/* Advanced escape hatch — config.toml keys other than the
                         controls above. Saved together with those controls by the
                         single Save below (the structured settings merge onto this
                         text, format-preservingly, when it was edited). */}
-                    <Collapsible
-                      open={grokAdvancedOpen}
-                      onOpenChange={setGrokAdvancedOpen}
-                    >
-                      <CollapsibleTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 gap-1 px-1 text-2xs text-muted-foreground"
-                        >
-                          <ChevronRight
-                            className={cn(
-                              "h-3.5 w-3.5 transition-transform",
-                              grokAdvancedOpen && "rotate-90"
-                            )}
+                    <AgentPanelCard>
+                      <Collapsible
+                        open={grokAdvancedOpen}
+                        onOpenChange={setGrokAdvancedOpen}
+                      >
+                        <CollapsibleTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 gap-1 px-1 text-2xs text-muted-foreground"
+                          >
+                            <ChevronRight
+                              className={cn(
+                                "h-3.5 w-3.5 transition-transform",
+                                grokAdvancedOpen && "rotate-90"
+                              )}
+                            />
+                            {t("grok.advancedToggle")}
+                          </Button>
+                        </CollapsibleTrigger>
+                        <CollapsibleContent className="space-y-1.5 pt-2">
+                          <label className="text-2xs text-muted-foreground">
+                            {t("grok.configTomlNative")}
+                          </label>
+                          <Textarea
+                            value={selectedDraft.grokConfigTomlText}
+                            onChange={(event) => {
+                              const nextText = event.target.value
+                              updateSelectedDraft((current) => ({
+                                ...current,
+                                grokConfigTomlText: nextText,
+                              }))
+                            }}
+                            placeholder={t("grok.configTomlPlaceholder")}
+                            className="min-h-40 max-h-80 font-mono text-xs"
+                            spellCheck={false}
+                            aria-label={t("grok.configTomlNative")}
+                            disabled={grokSaving}
                           />
-                          {t("grok.advancedToggle")}
-                        </Button>
-                      </CollapsibleTrigger>
-                      <CollapsibleContent className="space-y-1.5 pt-2">
-                        <label className="text-2xs text-muted-foreground">
-                          {t("grok.configTomlNative")}
-                        </label>
-                        <Textarea
-                          value={selectedDraft.grokConfigTomlText}
-                          onChange={(event) => {
-                            const nextText = event.target.value
-                            updateSelectedDraft((current) => ({
-                              ...current,
-                              grokConfigTomlText: nextText,
-                            }))
-                          }}
-                          placeholder={t("grok.configTomlPlaceholder")}
-                          className="min-h-40 max-h-80 font-mono text-xs"
-                          spellCheck={false}
-                          aria-label={t("grok.configTomlNative")}
-                          disabled={grokSaving}
-                        />
-                        <p className="text-2xs text-muted-foreground">
-                          {t("grok.configTomlHint")}
-                        </p>
-                      </CollapsibleContent>
-                    </Collapsible>
+                          <p className="text-2xs text-muted-foreground">
+                            {t("grok.configTomlHint")}
+                          </p>
+                        </CollapsibleContent>
+                      </Collapsible>
+                    </AgentPanelCard>
 
                     {/* A single Save persists every surface together: the
                         structured controls merge (format-preserving) onto the raw
                         text when it was edited, else onto the current on-disk file,
                         then XAI_API_KEY is written. One action → no independent save
                         that could drop the other surface's unsaved edits. */}
-                    <div className="flex justify-end">
+                    <AgentPanelSaveBar>
                       <Button
                         size="sm"
                         onClick={async () => {
@@ -16521,8 +16771,8 @@ supports_websockets = true`}
                           </>
                         )}
                       </Button>
-                    </div>
-                  </div>
+                    </AgentPanelSaveBar>
+                  </AgentPanelGroup>
                 ) : selectedAgent.agent_type ===
                   "zcode" ? null : isCustomAgentType(
                     selectedAgent.agent_type

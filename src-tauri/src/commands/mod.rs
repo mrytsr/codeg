@@ -82,10 +82,12 @@ pub mod model_provider_probe;
 /// OpenCode 2's provider credentials, through OpenCode's own API (both
 /// runtimes).
 pub mod opencode_credentials;
+pub mod open_in;
+/// The personal agent's page (both runtimes).
+pub mod personal_agent;
 #[cfg(feature = "tauri-runtime")]
 pub mod notification;
 pub mod office_tools;
-pub mod open_in;
 pub mod pet;
 pub mod project_boot;
 pub mod question;
