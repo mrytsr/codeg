@@ -55,6 +55,7 @@ import {
   AgentPanelGroup,
   AgentPanelSaveBar,
 } from "@/components/settings/agent-panel-layout"
+import { SettingCard, SettingRow } from "@/components/shared/setting-card"
 import { CustomAgentMcpToggle } from "@/components/settings/custom-agent-mcp-toggle"
 import { CustomAgentSkillsToggle } from "@/components/settings/custom-agent-skills-toggle"
 import {
@@ -2822,9 +2823,77 @@ function tomlSectionHeaderName(rawLine: string): string | null {
   return match ? match[1].trim() : null
 }
 
+/**
+ * For each line, whether it begins inside a multi-line string — a `"""` or
+ * `'''` value opened on an earlier line — and so is string content rather than
+ * TOML structure. Exported for tests.
+ *
+ * Every line scanner in this file must skip such lines. codex's config.toml
+ * takes multi-line values (`developer_instructions`, `compact_prompt`), and a
+ * line inside one that looks like `[model_providers.x]` or `key = value` is
+ * neither a header nor an assignment. Treating it as one makes a writer edit
+ * the user's text, or delete a closing delimiter and break the document.
+ *
+ * A lexer, not a parser: it tracks basic and literal strings (single- and
+ * multi-line) and comments, which is all it takes to know where a multi-line
+ * string starts and ends.
+ */
+export function tomlLinesInsideMultilineString(lines: string[]): boolean[] {
+  const inside: boolean[] = []
+  let open: '"""' | "'''" | null = null
+  for (const line of lines) {
+    inside.push(open !== null)
+    let i = 0
+    while (i < line.length) {
+      if (open !== null) {
+        // A backslash escapes the next character in a basic string only.
+        if (open === '"""' && line[i] === "\\") {
+          i += 2
+          continue
+        }
+        if (line.startsWith(open, i)) {
+          // Up to two more quotes may sit just inside the closing delimiter.
+          let end = i + 3
+          for (let extra = 0; extra < 2 && line[end] === open[0]; extra += 1) {
+            end += 1
+          }
+          i = end
+          open = null
+          continue
+        }
+        i += 1
+        continue
+      }
+      const ch = line[i]
+      if (ch === "#") break
+      if (line.startsWith('"""', i) || line.startsWith("'''", i)) {
+        open = ch === '"' ? '"""' : "'''"
+        i += 3
+        continue
+      }
+      if (ch === '"') {
+        i += 1
+        while (i < line.length && line[i] !== '"') {
+          i += line[i] === "\\" ? 2 : 1
+        }
+        i += 1
+        continue
+      }
+      if (ch === "'") {
+        const end = line.indexOf("'", i + 1)
+        i = end < 0 ? line.length : end + 1
+        continue
+      }
+      i += 1
+    }
+  }
+  return inside
+}
+
 function findTomlRootEndIndex(lines: string[]): number {
+  const inString = tomlLinesInsideMultilineString(lines)
   for (let i = 0; i < lines.length; i += 1) {
-    if (isTomlSectionHeader(lines[i])) return i
+    if (!inString[i] && isTomlSectionHeader(lines[i])) return i
   }
   return lines.length
 }
