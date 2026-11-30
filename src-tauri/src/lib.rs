@@ -2646,7 +2646,9 @@ mod tauri_app {
                 voice_commands::voice_transcribe,
                 voice_commands::voice_ensure_ready,
                 voice_commands::voice_status,
-                // Streaming zh+en voice input (sherpa-onnx).
+                // Streaming zh+en voice input (sherpa-onnx). The
+                // `voice-stream` feature rides `tauri-runtime`, so every
+                // desktop build has it.
                 voice_stream_commands::voice_stream_prepare,
                 voice_stream_commands::voice_stream_start,
                 voice_stream_commands::voice_stream_chunk,

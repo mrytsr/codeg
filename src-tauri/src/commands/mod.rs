@@ -113,6 +113,7 @@ pub mod voice;
 /// Streaming zh+en speech-to-text (sherpa-onnx): partial transcripts while
 /// the user speaks, for locales that would otherwise wait on the full
 /// whisper recording. Same `_core` sharing as `voice`.
+#[cfg(feature = "voice-stream")]
 pub mod voice_stream;
 #[cfg(feature = "tauri-runtime")]
 pub mod windows;

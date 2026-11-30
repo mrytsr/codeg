@@ -22,7 +22,14 @@ crate-type = ["rlib"]
 
 [features]
 default = ["tauri-runtime", "browser-child"]
+# Streaming composer STT (sherpa-onnx). Rides `tauri-runtime` — every desktop
+# build has it — but a `--no-default-features` server/mcp build only gets it
+# when named explicitly. See the dependency comment above: the Windows cross
+# build leaves it off (MSVC-only prebuilt libs).
+voice-stream = ["dep:sherpa-onnx"]
 tauri-runtime = [
+    "voice-stream",
+    "dep:tauri",
     "dep:tauri",
     "dep:tauri-plugin-opener",
     "dep:tauri-plugin-dialog",
@@ -212,8 +219,11 @@ zip = "2"
 # the prebuilt native libs statically; its build script downloads the archive
 # for the host target (~117 MB, cached in the user cache dir). Point
 # SHERPA_ONNX_ARCHIVE_DIR at a directory holding that archive for offline
-# builds. PoC + latency measurements: tools/voice-stream-poc.
-sherpa-onnx = "2.0.1"
+# builds. PoC + latency measurements: tools/voice-stream-poc. Gated behind
+# `voice-stream`: the Windows prebuilt libs are MSVC-compiled and cannot link
+# under a mingw-w64 cross build, so a `--no-default-features` server build
+# omits them (Linux keeps the feature by name).
+sherpa-onnx = { version = "2.0.1", optional = true }
 regex = "1"
 portable-pty = "0.8"
 urlencoding = "2"

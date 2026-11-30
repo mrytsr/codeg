@@ -867,30 +867,6 @@ pub fn build_router_with_srn(
         // composer's ~10 chunks/s cadence; the whisper body limit headroom is
         // plenty. Partials stream back on `voice://partial`.
         .route(
-            "/voice_stream_status",
-            post(handlers::voice_stream::voice_stream_status),
-        )
-        .route(
-            "/voice_stream_prepare",
-            post(handlers::voice_stream::voice_stream_prepare),
-        )
-        .route(
-            "/voice_stream_start",
-            post(handlers::voice_stream::voice_stream_start),
-        )
-        .route(
-            "/voice_stream_chunk",
-            post(handlers::voice_stream::voice_stream_chunk),
-        )
-        .route(
-            "/voice_stream_stop",
-            post(handlers::voice_stream::voice_stream_stop),
-        )
-        .route(
-            "/voice_stream_cancel",
-            post(handlers::voice_stream::voice_stream_cancel),
-        )
-        .route(
             "/list_workspace_files",
             post(handlers::folders::list_workspace_files),
         )
@@ -2679,6 +2655,39 @@ pub fn build_router_with_srn(
         .route(
             "/office-watch-proxy/{port}/{*rest}",
             any(handlers::office_watch_proxy::proxy),
+        );
+
+    // Streaming zh+en STT: PCM chunks arrive as base64 inside JSON at the
+    // composer's ~10 chunks/s cadence; the whisper body limit headroom is
+    // plenty. Partials stream back on `voice://partial`. Gated on
+    // `voice-stream`: the sherpa-onnx Windows prebuilt libs are MSVC-compiled
+    // and cannot link under a mingw-w64 cross build, so the Windows server
+    // ships without them and these endpoints 404 there.
+    #[cfg(feature = "voice-stream")]
+    let api = api
+        .route(
+            "/voice_stream_status",
+            post(handlers::voice_stream::voice_stream_status),
+        )
+        .route(
+            "/voice_stream_prepare",
+            post(handlers::voice_stream::voice_stream_prepare),
+        )
+        .route(
+            "/voice_stream_start",
+            post(handlers::voice_stream::voice_stream_start),
+        )
+        .route(
+            "/voice_stream_chunk",
+            post(handlers::voice_stream::voice_stream_chunk),
+        )
+        .route(
+            "/voice_stream_stop",
+            post(handlers::voice_stream::voice_stream_stop),
+        )
+        .route(
+            "/voice_stream_cancel",
+            post(handlers::voice_stream::voice_stream_cancel),
         );
 
     // Wrap every API request in an `http` span (method, path, request id) so a
