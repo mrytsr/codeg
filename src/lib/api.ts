@@ -257,9 +257,6 @@ import type {
   ChatChannelMessageLog,
   WebhookConfig,
   ModelProviderInfo,
-  ProviderEndpoint,
-  ProviderModelEntry,
-  ProviderProtocol,
   UpdateModelProviderResult,
   OpencodePluginList,
   OpenCodeCatalogProvider,
@@ -786,27 +783,15 @@ export async function acpUpdateAgentEnv(
   params: {
     enabled: boolean
     env: Record<string, string>
-    /** The provider to bind; absent or null unbinds. */
-    binding?: ProviderBindingArgs | null
+    modelProviderId?: number | null
   }
 ): Promise<number> {
   return getTransport().call("acp_update_agent_env", {
     agentType,
     enabled: params.enabled,
     env: params.env,
-    modelProviderId: params.binding?.modelProviderId ?? null,
-    modelProviderProtocol: params.binding?.modelProviderProtocol ?? null,
-    modelProviderModel: params.binding?.modelProviderModel ?? null,
+    modelProviderId: params.modelProviderId ?? null,
   })
-}
-
-/** A provider binding as `acp_update_agent_env` takes it: the provider, the
- *  format to talk it in (the agent's first one it serves when null), and the
- *  agent's own model value for it. */
-export interface ProviderBindingArgs {
-  modelProviderId: number
-  modelProviderProtocol: ProviderProtocol | null
-  modelProviderModel: string | null
 }
 
 /** Returns the number of running sessions left on stale config by this save
@@ -6947,38 +6932,38 @@ export async function listModelProviders(): Promise<ModelProviderInfo[]> {
   return getTransport().call("list_model_providers")
 }
 
-export interface ModelProviderInput {
+export async function createModelProvider(params: {
   name: string
+  apiUrl: string
   apiKey: string
-  endpoints: ProviderEndpoint[]
-  models?: ProviderModelEntry[]
-  presetId?: string | null
-}
-
-export async function createModelProvider(
-  input: ModelProviderInput
-): Promise<ModelProviderInfo> {
+  agentType: string
+  model?: string | null
+}): Promise<ModelProviderInfo> {
   return getTransport().call("create_model_provider", {
-    input: {
-      name: input.name,
-      apiKey: input.apiKey,
-      endpoints: input.endpoints,
-      models: input.models ?? [],
-      presetId: input.presetId ?? null,
-    },
+    name: params.name,
+    apiUrl: params.apiUrl,
+    apiKey: params.apiKey,
+    agentType: params.agentType,
+    model: params.model ?? null,
   })
 }
 
-/** An edit; an omitted field is left as it is. `presetId: ""` clears it. */
-export async function updateModelProvider(input: {
+export async function updateModelProvider(params: {
   id: number
-  name?: string
-  apiKey?: string
-  endpoints?: ProviderEndpoint[]
-  models?: ProviderModelEntry[]
-  presetId?: string
+  name?: string | null
+  apiUrl?: string | null
+  apiKey?: string | null
+  agentType?: string | null
+  model?: string | null
 }): Promise<UpdateModelProviderResult> {
-  return getTransport().call("update_model_provider", { input })
+  return getTransport().call("update_model_provider", {
+    id: params.id,
+    name: params.name ?? null,
+    apiUrl: params.apiUrl ?? null,
+    apiKey: params.apiKey ?? null,
+    agentType: params.agentType ?? null,
+    model: params.model ?? null,
+  })
 }
 
 export async function deleteModelProvider(id: number): Promise<void> {
