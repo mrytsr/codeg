@@ -133,3 +133,11 @@
 - **`cbd479e7e` 未移植**：上游修复「`AGY_LLM_GATEWAY_*` strip」依赖被删除的 antigravity_gateway 体系，未随本次合并带入。若未来引入上游 protocol-binding，需重新评估该修复。
 - **下次升级**：沿用第四节 checklist 排除 protocol-binding 文件；共享文件冲突先取 ours 再手工移植上游非 provider 功能；前端注意 api.ts / types.ts / i18n 三处的静默残留（本次就是靠二次审计 + `e129e099a` 收尾的）。
 - **功能验证**：合并后 0.50.1 构建上人工回归通过——尤其 provider 功能（智能体选供应商、会话内选模型）按 0.50.0 行为正常。
+
+## 七、v0.50.2 合并记录（2026-12-01）
+
+- 合并提交 `cb09553fc`（上游 v0.50.2 = `7b19e7c95`，23 commits / 86 files），保险分支 `backup/pre-merge-v0.50.2`（= `6f9dc283c`）。
+- 上游 0.50.2 改动集中在 antigravity 会话解析/管理端卸载、agent-selector 拖拽排序、mobile 标签页、personal-agent UI，**完全未触碰 provider 体系**：本次合并零冲突，第四节 checklist 一条都未命中，无需任何排除操作。
+- 残留审计照常执行（`ProviderProtocol` / `ProviderEndpoint` / `provider_endpoint_missing` / `model-provider-dialog` 等关键词）：仅剩 tjx 自有的 `TomlEdit::ProviderEndpoint`（`acp/codex_catalog_commit/`、`commands/codex_catalog.rs`），通过。
+- 验证：`cargo check` 双模式（-j8）、`pnpm build`、release `codeg-server`（server-bin，-j8，tmux 内 14m01s）全部通过，产物确认为 0.50.2；provider 关键点抽查（HERMES_PROVIDERS、`model_provider_api_types`、i18n `ModelProviderSettings`、`MODEL_PROVIDER_AGENT_TYPES`、`modelProviderHint`）全部在位。
+- 经验：0.50.1 的排除清单是针对上游那次 provider 重写的专项操作；0.50.2 证明上游并非每次升级都带 provider 变更。后续升级先按第三节对照表 + 第四节 checklist 预检上游 diff（`git log --stat` 扫 provider 关键词），命中才动手，未命中直接常规合并。
