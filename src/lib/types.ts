@@ -1208,12 +1208,6 @@ export const ALL_AGENT_TYPES: BuiltinAgentType[] = [
   "command_code",
 ]
 
-export const MODEL_PROVIDER_AGENT_TYPES: BuiltinAgentType[] = [
-  "claude_code",
-  "codex",
-  "gemini",
-]
-
 /**
  * How a Hermes provider's credentials are supplied:
  * - `apiKey`: codeg writes the key to `~/.hermes/.env`.
@@ -3548,6 +3542,8 @@ export interface RowNotice {
   phase?: string
   /** An acceptance's: it says what sending the work back would. */
   has_message?: boolean
+  /** Its notice as it stands: what an Ignore on the row answers to. */
+  updated_at?: string
 }
 
 export interface RowPr {
@@ -3599,6 +3595,9 @@ export interface PersonalAgentActivity {
   brief: TodayBrief | null
   /** Acceptance cards on the timeline nothing can be done on any more. */
   stale_acceptance: number[]
+  /** Open cards on the timeline the owner ignored as they stand: waiting
+   *  on nobody. Left out by an older codeg. */
+  ignored_cards?: number[]
   dispatches: DispatchInfo[]
   day_start: string
   day_end: string
@@ -8257,24 +8256,49 @@ export interface ChatChannelMessageLog {
   created_at: string
 }
 
+/** The wire format a provider endpoint speaks (Rust `ProviderProtocol`). */
+export type ProviderProtocol =
+  | "anthropic_messages"
+  | "openai_chat"
+  | "openai_responses"
+  | "gemini"
+
+export const PROVIDER_PROTOCOLS: readonly ProviderProtocol[] = [
+  "anthropic_messages",
+  "openai_chat",
+  "openai_responses",
+  "gemini",
+]
+
+/** One format a provider serves, at its base URL. */
+export interface ProviderEndpoint {
+  protocol: ProviderProtocol
+  baseUrl: string
+}
+
+/** A model a provider serves: a suggestion for the agents bound to it. */
+export interface ProviderModelEntry {
+  id: string
+  name?: string
+  contextWindow?: number
+}
+
+export interface ProviderBoundAgent {
+  agentType: AgentType
+  protocol: ProviderProtocol | null
+}
+
 export interface ModelProviderInfo {
   id: number
   name: string
-  api_url: string
   api_key: string
   api_key_masked: string
-  agent_type: AgentType
-  /**
-   * Model value, interpretation depends on agent_type:
-   * - claude_code: JSON `ClaudeProviderModel` — {main, reasoning, haiku,
-   *   sonnet, opus, fable}, the custom model option trio and `pickerModels`
-   *   (`parseClaudeProviderModel`)
-   * - codex: JSON `CodexModelConfig` — {customs, excludedOfficials?,
-   *   default?, catalog?} (`parseCodexModelConfig`, which also reads a legacy
-   *   bare slug)
-   * - gemini / others: plain model name string
-   */
-  model: string | null
+  /** One base URL per format the provider serves. */
+  endpoints: ProviderEndpoint[]
+  models: ProviderModelEntry[]
+  preset_id: string | null
+  /** The agents bound to it, and the format each talks it in. */
+  bound_agents: ProviderBoundAgent[]
   created_at: string
   updated_at: string
 }

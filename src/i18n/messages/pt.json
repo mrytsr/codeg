@@ -1127,6 +1127,26 @@
     "antigravity": {
       "configDescription": "A CLI do Antigravity gerencia o login por conta própria. O codeg inicia `agy acp` diretamente; esta escolha define apenas como ele se autentica: os métodos do Google reutilizam o login em cache da CLI (use o login sem navegador abaixo quando não houver navegador nesta máquina), e os métodos de chave de API leem a credencial informada aqui. Modelo e modo de sessão não ficam aqui: o Antigravity os informa via ACP, então os seletores do compositor gerenciam ambos por sessão.",
       "methodLabel": "Authentication method",
+      "sourceLabel": "Origem dos modelos",
+      "sourceGoogle": "Login do Google ou chave de API do Google",
+      "providerHint": "As sessões enviam a lista de modelos e cada turno ao endpoint deste provedor, com a chave dele como token Bearer. As configurações de autenticação do Google são mantidas e voltam a valer quando você alternar de volta.",
+      "geminiFormatHint": "No formato Gemini, o Antigravity envia um objeto \"labels\" no estilo Vertex e a chave como token Bearer; a maioria dos gateways compatíveis com Gemini rejeita isso. Use OpenAI Chat Completions, a menos que o gateway seja feito para o Antigravity.",
+      "levels": {
+        "title": "Níveis de raciocínio",
+        "description": "O Antigravity só oferece nível de raciocínio para modelos listados como variantes por nível, e os gateways listam IDs sem nível. Marque os níveis de cada modelo: assim que algum modelo tiver um, as sessões usam esta lista no lugar da do gateway.",
+        "models": "Modelos",
+        "empty": "Ainda não há modelos. Busque os modelos do provedor ou adicione um.",
+        "defaultLevel": "Padrão",
+        "defaultLevelOf": "Nível de raciocínio padrão de {id}",
+        "unverified": "O Antigravity pode enviar este modelo como \"{id}-high\" em vez de {id} com o nível, o que o gateway pode rejeitar.",
+        "names": {
+          "low": "Baixo",
+          "medium": "Médio",
+          "high": "Alto",
+          "xhigh": "Extra",
+          "max": "Máximo"
+        }
+      },
       "methods": {
         "oauth-personal": "Sign in with Google",
         "oauth-business": "Gemini Enterprise",
@@ -1226,7 +1246,8 @@
       "baseUrlHint": "Vazio para o endpoint oficial. Um próprio precisa oferecer a API Messages da DeepSeek compatível com Anthropic.",
       "baseUrlInvalid": "Informe uma URL http(s) completa e sem query string, por exemplo https://api.deepseek.com/anthropic",
       "apiKeyLabel": "Chave de API",
-      "apiKeyHint": "Enviada como DEEPSEEK_API_KEY. Uma chave salva via deepseek-acp --setup tem precedência; para trocá-la, entre de novo por ali."
+      "apiKeyHint": "Enviada como DEEPSEEK_API_KEY. Uma chave salva via deepseek-acp --setup tem precedência; para trocá-la, entre de novo por ali.",
+      "sourceLabel": "Conexão"
     },
     "codex": {
       "configDescription": "Configuração rápida da URL da API, chave e modelo, sincronizada com `auth.json` / `config.toml`.",
@@ -1614,9 +1635,9 @@
     "modelProviderSourceHint": "O provedor e o modelo são configurados em Provedores de modelos; os campos de modelo abaixo ficam ocultos.",
     "nativeConfigSource": "Configuração nativa",
     "modelProvider": "Provedor de modelo",
-    "modelProviderHint": "Usar URL da API, chave API e modelo de um provedor de modelo configurado.",
+    "modelProviderHint": "Usa o endpoint e a chave de API de um provedor de modelos configurado. Os modelos são definidos aqui.",
     "selectModelProvider": "Selecionar provedor de modelo",
-    "noModelProviderAvailable": "Nenhum provedor de modelo configurado para este agente. Vá para as configurações de provedores de modelo para adicionar um.",
+    "noModelProviderAvailable": "Nenhum provedor oferece um formato de mensagens usado por este agente. Adicione um em Provedores de modelos.",
     "claude": {
       "authMode": "Modo de autenticação",
       "officialSubscription": "Assinatura oficial",
@@ -4839,42 +4860,18 @@
   },
   "ModelProviderSettings": {
     "sectionTitle": "Provedores de Modelos",
-    "sectionDescription": "Gerenciar credenciais de provedores de API para agentes.",
+    "sectionDescription": "Adicione cada provedor de API uma única vez, com o endpoint de cada formato de mensagens que ele oferece. Qualquer agente que use um desses formatos pode usá-lo.",
     "filterAll": "Todos",
-    "providerListTitle": "Provedores Configurados",
     "addProvider": "Adicionar Provedor",
     "editProvider": "Editar Provedor",
     "noProviders": "Nenhum provedor de modelo configurado.",
     "providerName": "Nome",
     "providerNamePlaceholder": "Ex. OpenAI, Anthropic",
-    "apiUrl": "URL da API",
-    "apiUrlPlaceholder": "https://api.openai.com/v1",
     "apiKey": "Chave da API",
     "apiKeyPlaceholder": "sk-...",
-    "apiKeyKeepCurrent": "Deixe em branco para manter atual",
-    "agentTypes": "Tipos de Agente",
-    "agentTypesRequired": "Pelo menos um tipo de agente é necessário.",
-    "agentType": "Tipo de Agente",
-    "agentTypeRequired": "O tipo de agente é obrigatório.",
-    "agentTypeImmutableHint": "O tipo de agente não pode ser alterado após a criação.",
-    "model": "Modelo",
-    "modelPlaceholderCodex": "gpt-6.2-sol / gpt-6.2-astra",
-    "modelPlaceholderGemini": "gemini-3-pro-preview",
-    "claudeMainModel": "Modelo Principal",
-    "claudeReasoningModel": "Modelo de Raciocínio (pensamento)",
-    "claudeHaikuDefaultModel": "Modelo Haiku Padrão",
-    "claudeSonnetDefaultModel": "Modelo Sonnet Padrão",
-    "claudeOpusDefaultModel": "Modelo Opus Padrão",
-    "claudeFableDefaultModel": "Modelo Fable Padrão",
-    "claudeCustomModelOption": "ID do modelo personalizado",
-    "claudeCustomModelOptionName": "Nome do modelo personalizado",
-    "claudeCustomModelOptionDescription": "Descrição do modelo personalizado",
-    "claudeCustomModelOptionHint": "Adiciona uma única entrada personalizada ao seletor de modelos do Claude (por exemplo, um modelo atrás de um gateway/proxy personalizado). Nome e descrição são informações de exibição opcionais.",
     "nameRequired": "O nome do provedor é obrigatório.",
-    "apiUrlRequired": "A URL da API é obrigatória.",
     "apiKeyRequired": "A chave da API é obrigatória.",
     "loadFailed": "Falha ao carregar provedores.",
-    "saveFailed": "Falha ao salvar alterações.",
     "createSuccess": "Provedor criado.",
     "editSuccess": "Provedor atualizado.",
     "deleteSuccess": "Provedor excluído.",
@@ -6533,6 +6530,9 @@
     "followUpPlaceholderVerify": "Opcional: algo que deva revisar com atenção?",
     "followUpPlaceholderRetry": "Opcional: o que deve ser feito diferente? Ex.: rodar pnpm install antes",
     "followUpPlaceholderRequeue": "Opcional: por que você cancelou e o que deve mudar desta vez?",
+    "requeueSessionLabel": "Sessão da próxima execução",
+    "requeueSessionContinue": "Continuar a sessão cancelada",
+    "requeueSessionFresh": "Recomeçar em uma nova sessão",
     "actionArchive": "Arquivar",
     "actionUnarchive": "Desarquivar",
     "actionDefer": "Tratar depois",
@@ -7011,7 +7011,8 @@
         "provider_not_found": "O provedor de modelos vinculado não existe mais.",
         "key_source_not_allowed": "A lista de um provedor vinculado é buscada com a chave do próprio provedor.",
         "config_changed": "A configuração do Codex mudou durante o salvamento; tente de novo.",
-        "database": "Não foi possível ler as configurações: {message}"
+        "database": "Não foi possível ler as configurações: {message}",
+        "provider_endpoint_missing": "O provedor de modelos vinculado não tem um endpoint OpenAI Responses."
       }
     }
   },
@@ -10349,6 +10350,7 @@
     },
     "timeline": {
       "loadOlder": "Carregar anteriores",
+      "loadingOlder": "Carregando mensagens anteriores…",
       "empty": "Diga olá ou peça para ele cuidar de algo.",
       "newMessages": "Novas mensagens",
       "openTask": "Abrir no quadro",
@@ -12114,7 +12116,9 @@
         "title": "Descartar este assunto?",
         "description": "“{summary}” sai dos seus assuntos em aberto.",
         "confirm": "Descartar"
-      }
+      },
+      "listMore": "Mostrar tudo (mais {count})",
+      "listLess": "Mostrar menos"
     },
     "due": {
       "tomorrow": "Amanhã {time}",
@@ -12997,7 +13001,6 @@
         "loose": "Pontas soltas",
         "yesterday": "Seu dia de ontem"
       },
-      "more": "…e mais {count}",
       "bot": {
         "done": "terminou {count} ({titles})",
         "idle": "não terminou nada",

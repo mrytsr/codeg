@@ -1127,6 +1127,26 @@
     "antigravity": {
       "configDescription": "La CLI de Antigravity gestiona el inicio de sesión. codeg ejecuta `agy acp` directamente; esta opción solo decide cómo se autentica: los métodos de Google reutilizan el inicio de sesión en caché de la CLI (usa el acceso sin navegador de abajo si esta máquina no tiene navegador), y los métodos con clave de API leen la credencial ingresada aquí. El modelo y el modo de sesión no están aquí: Antigravity los reporta mediante ACP y los selectores del editor los gestionan por sesión.",
       "methodLabel": "Authentication method",
+      "sourceLabel": "Origen de los modelos",
+      "sourceGoogle": "Inicio de sesión de Google o clave de API de Google",
+      "providerHint": "Las sesiones envían la lista de modelos y cada turno al endpoint de este proveedor, con su clave como token Bearer. La configuración de autenticación de Google se conserva y vuelve a aplicarse al cambiar de nuevo.",
+      "geminiFormatHint": "En formato Gemini, Antigravity envía un objeto \"labels\" al estilo de Vertex y su clave como token Bearer; la mayoría de las pasarelas compatibles con Gemini lo rechazan. Usa OpenAI Chat Completions salvo que la pasarela esté hecha para Antigravity.",
+      "levels": {
+        "title": "Niveles de razonamiento",
+        "description": "Antigravity solo ofrece un nivel de razonamiento para los modelos listados como variantes por nivel, y las pasarelas listan los ID sin nivel. Marca los niveles que admite cada modelo: en cuanto un modelo tenga alguno, las sesiones usan esta lista en lugar de la de la pasarela.",
+        "models": "Modelos",
+        "empty": "Aún no hay modelos. Obtén los modelos del proveedor o añade uno.",
+        "defaultLevel": "Predeterminado",
+        "defaultLevelOf": "Nivel de razonamiento predeterminado de {id}",
+        "unverified": "Antigravity puede enviar este modelo como \"{id}-high\" en lugar de {id} con el nivel, y la pasarela podría rechazarlo.",
+        "names": {
+          "low": "Bajo",
+          "medium": "Medio",
+          "high": "Alto",
+          "xhigh": "Extra",
+          "max": "Máximo"
+        }
+      },
       "methods": {
         "oauth-personal": "Sign in with Google",
         "oauth-business": "Gemini Enterprise",
@@ -1226,7 +1246,8 @@
       "baseUrlHint": "Vacío para el endpoint oficial. Uno propio debe ofrecer la API Messages de DeepSeek compatible con Anthropic.",
       "baseUrlInvalid": "Introduce una URL http(s) completa y sin cadena de consulta, por ejemplo https://api.deepseek.com/anthropic",
       "apiKeyLabel": "Clave de API",
-      "apiKeyHint": "Se pasa como DEEPSEEK_API_KEY. Una clave guardada con deepseek-acp --setup tiene prioridad; para cambiarla, vuelve a iniciar sesión ahí."
+      "apiKeyHint": "Se pasa como DEEPSEEK_API_KEY. Una clave guardada con deepseek-acp --setup tiene prioridad; para cambiarla, vuelve a iniciar sesión ahí.",
+      "sourceLabel": "Conexión"
     },
     "codex": {
       "configDescription": "Configura rápido la URL de la API, la clave y el modelo, sincronizados con `auth.json` / `config.toml`.",
@@ -1614,9 +1635,9 @@
     "modelProviderSourceHint": "El proveedor y el modelo se configuran en Proveedores de modelos; los campos de modelo inferiores se ocultan.",
     "nativeConfigSource": "Configuración nativa",
     "modelProvider": "Proveedor de modelo",
-    "modelProviderHint": "Usar la URL de API, la clave API y el modelo de un proveedor de modelo configurado.",
+    "modelProviderHint": "Usa el endpoint y la clave API de un proveedor de modelos configurado. Los modelos se configuran aquí.",
     "selectModelProvider": "Seleccionar proveedor de modelo",
-    "noModelProviderAvailable": "No hay proveedor de modelo configurado para este agente. Vaya a la configuración de proveedores de modelo para agregar uno.",
+    "noModelProviderAvailable": "Ningún proveedor ofrece un formato de mensajes que use este agente. Añade uno en Proveedores de modelos.",
     "claude": {
       "authMode": "Modo de autenticación",
       "officialSubscription": "Suscripción oficial",
@@ -4839,42 +4860,18 @@
   },
   "ModelProviderSettings": {
     "sectionTitle": "Proveedores de Modelos",
-    "sectionDescription": "Gestionar las credenciales de proveedores API para agentes.",
+    "sectionDescription": "Añade cada proveedor de API una sola vez, con el endpoint de cada formato de mensajes que ofrece. Cualquier agente que use uno de esos formatos puede usarlo.",
     "filterAll": "Todos",
-    "providerListTitle": "Proveedores Configurados",
     "addProvider": "Agregar Proveedor",
     "editProvider": "Editar Proveedor",
     "noProviders": "Aún no se han configurado proveedores de modelos.",
     "providerName": "Nombre",
     "providerNamePlaceholder": "Ej. OpenAI, Anthropic",
-    "apiUrl": "URL de API",
-    "apiUrlPlaceholder": "https://api.openai.com/v1",
     "apiKey": "Clave API",
     "apiKeyPlaceholder": "sk-...",
-    "apiKeyKeepCurrent": "Dejar vacío para mantener actual",
-    "agentTypes": "Tipos de Agente",
-    "agentTypesRequired": "Se requiere al menos un tipo de agente.",
-    "agentType": "Tipo de Agente",
-    "agentTypeRequired": "El tipo de agente es obligatorio.",
-    "agentTypeImmutableHint": "El tipo de agente no se puede cambiar después de la creación.",
-    "model": "Modelo",
-    "modelPlaceholderCodex": "gpt-6.2-sol / gpt-6.2-astra",
-    "modelPlaceholderGemini": "gemini-3-pro-preview",
-    "claudeMainModel": "Modelo Principal",
-    "claudeReasoningModel": "Modelo de Razonamiento (pensamiento)",
-    "claudeHaikuDefaultModel": "Modelo Haiku Predeterminado",
-    "claudeSonnetDefaultModel": "Modelo Sonnet Predeterminado",
-    "claudeOpusDefaultModel": "Modelo Opus Predeterminado",
-    "claudeFableDefaultModel": "Modelo Fable Predeterminado",
-    "claudeCustomModelOption": "ID de modelo personalizado",
-    "claudeCustomModelOptionName": "Nombre del modelo personalizado",
-    "claudeCustomModelOptionDescription": "Descripción del modelo personalizado",
-    "claudeCustomModelOptionHint": "Añade una única entrada personalizada al selector de modelos de Claude (por ejemplo, un modelo detrás de una pasarela/proxy personalizado). El nombre y la descripción son opcionales y solo afectan a la visualización.",
     "nameRequired": "El nombre del proveedor es obligatorio.",
-    "apiUrlRequired": "La URL de API es obligatoria.",
     "apiKeyRequired": "La clave API es obligatoria.",
     "loadFailed": "Error al cargar proveedores.",
-    "saveFailed": "Error al guardar cambios.",
     "createSuccess": "Proveedor creado.",
     "editSuccess": "Proveedor actualizado.",
     "deleteSuccess": "Proveedor eliminado.",
@@ -6533,6 +6530,9 @@
     "followUpPlaceholderVerify": "Opcional: ¿algo que deba revisar con atención?",
     "followUpPlaceholderRetry": "Opcional: ¿qué debe hacer distinto? P. ej. ejecutar pnpm install primero",
     "followUpPlaceholderRequeue": "Opcional: ¿por qué lo cancelaste y qué debe cambiar esta vez?",
+    "requeueSessionLabel": "Sesión de la próxima ejecución",
+    "requeueSessionContinue": "Continuar la sesión cancelada",
+    "requeueSessionFresh": "Empezar de cero en una sesión nueva",
     "actionArchive": "Archivar",
     "actionUnarchive": "Desarchivar",
     "actionDefer": "Atender más tarde",
@@ -7011,7 +7011,8 @@
         "provider_not_found": "El proveedor de modelos vinculado ya no existe.",
         "key_source_not_allowed": "La lista de un proveedor vinculado se obtiene con la clave propia del proveedor.",
         "config_changed": "La configuración de Codex cambió mientras se guardaba; inténtalo de nuevo.",
-        "database": "No se pudo leer la configuración: {message}"
+        "database": "No se pudo leer la configuración: {message}",
+        "provider_endpoint_missing": "El proveedor de modelos vinculado no tiene un endpoint de OpenAI Responses."
       }
     }
   },
@@ -10349,6 +10350,7 @@
     },
     "timeline": {
       "loadOlder": "Cargar anteriores",
+      "loadingOlder": "Cargando mensajes anteriores…",
       "empty": "Salúdalo o pídele que se encargue de algo.",
       "newMessages": "Mensajes nuevos",
       "openTask": "Abrir en el tablero",
@@ -12114,7 +12116,9 @@
         "title": "¿Descartar este asunto?",
         "description": "«{summary}» saldrá de tus asuntos abiertos.",
         "confirm": "Descartar"
-      }
+      },
+      "listMore": "Mostrar todo ({count} más)",
+      "listLess": "Mostrar menos"
     },
     "due": {
       "tomorrow": "Mañana {time}",
@@ -12997,7 +13001,6 @@
         "loose": "Cabos sueltos",
         "yesterday": "Tu día de ayer"
       },
-      "more": "…y {count} más",
       "bot": {
         "done": "terminó {count} ({titles})",
         "idle": "no terminó nada",

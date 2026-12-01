@@ -1127,6 +1127,26 @@
     "antigravity": {
       "configDescription": "يدير Antigravity CLI تسجيل الدخول بنفسه. يشغّل codeg الأمر `agy acp` مباشرة؛ يحدّد هذا الخيار طريقة المصادقة فقط: تعيد طرق Google استخدام تسجيل الدخول المخزّن مؤقتًا في CLI (استخدم تسجيل الدخول دون متصفح أدناه عند عدم توفر متصفح على هذا الجهاز)، وتقرأ طرق مفتاح API بيانات الاعتماد المُدخلة هنا. النموذج ووضع الجلسة ليسا هنا: يبلّغ Antigravity عنهما عبر ACP، وتتولى محددات المحرر إدارتهما لكل جلسة.",
       "methodLabel": "Authentication method",
+      "sourceLabel": "مصدر النماذج",
+      "sourceGoogle": "تسجيل الدخول عبر Google أو مفتاح Google API",
+      "providerHint": "ترسل الجلسات قائمة النماذج وكل دورة إلى نقطة هذا المزوّد، مع مفتاحه كرمز Bearer. تُحفظ إعدادات مصادقة Google وتعود للعمل عند الرجوع إليها.",
+      "geminiFormatHint": "في صيغة Gemini يرسل Antigravity كائن labels بأسلوب Vertex ومفتاحه كرمز Bearer، وترفض ذلك معظم البوابات المتوافقة مع Gemini. استخدم OpenAI Chat Completions ما لم تكن البوابة مصممة لـ Antigravity.",
+      "levels": {
+        "title": "مستويات الاستدلال",
+        "description": "لا يقدّم Antigravity مستوى استدلال إلا للنماذج المدرجة كمتغيرات حسب المستوى، بينما تُدرج البوابات معرّفات بلا مستوى. حدّد المستويات التي يدعمها كل نموذج: بمجرد أن يكون لأي نموذج مستوى، تستخدم الجلسات هذه القائمة بدل قائمة البوابة.",
+        "models": "النماذج",
+        "empty": "لا توجد نماذج بعد. اجلب نماذج المزوّد أو أضف نموذجًا.",
+        "defaultLevel": "الافتراضي",
+        "defaultLevelOf": "مستوى الاستدلال الافتراضي لـ {id}",
+        "unverified": "قد يرسل Antigravity هذا النموذج بصيغة \"{id}-high\" بدل {id} مع المستوى، وقد ترفضه البوابة.",
+        "names": {
+          "low": "منخفض",
+          "medium": "متوسط",
+          "high": "مرتفع",
+          "xhigh": "مرتفع جدًا",
+          "max": "أقصى"
+        }
+      },
       "methods": {
         "oauth-personal": "Sign in with Google",
         "oauth-business": "Gemini Enterprise",
@@ -1226,7 +1246,8 @@
       "baseUrlHint": "اتركه فارغًا للنقطة الرسمية. يجب أن توفّر النقطة المخصّصة واجهة Messages API من DeepSeek المتوافقة مع Anthropic.",
       "baseUrlInvalid": "أدخل عنوان http(s) كاملًا وبدون سلسلة استعلام، مثل https://api.deepseek.com/anthropic",
       "apiKeyLabel": "مفتاح API",
-      "apiKeyHint": "يُمرَّر باسم DEEPSEEK_API_KEY. المفتاح المحفوظ عبر deepseek-acp --setup له الأسبقية؛ ولتغييره سجّل الدخول مجددًا من هناك."
+      "apiKeyHint": "يُمرَّر باسم DEEPSEEK_API_KEY. المفتاح المحفوظ عبر deepseek-acp --setup له الأسبقية؛ ولتغييره سجّل الدخول مجددًا من هناك.",
+      "sourceLabel": "الاتصال"
     },
     "codex": {
       "configDescription": "إعداد سريع لعنوان API ومفتاحها والنموذج، متزامن مع `auth.json` / `config.toml`.",
@@ -1614,9 +1635,9 @@
     "modelProviderSourceHint": "يتم إعداد المزود والنموذج في مزودي النماذج، وتُخفى حقول النموذج أدناه.",
     "nativeConfigSource": "الإعداد الأصلي",
     "modelProvider": "مزود النموذج",
-    "modelProviderHint": "استخدم عنوان API ومفتاح API والنموذج من مزود نموذج مُعدّ.",
+    "modelProviderHint": "يستخدم نقطة الوصول ومفتاح API لمزوّد نماذج مُعدّ. تُضبط النماذج هنا.",
     "selectModelProvider": "اختر مزود النموذج",
-    "noModelProviderAvailable": "لا يوجد مزود نموذج مُعدّ لهذا الوكيل. انتقل إلى إعدادات مزود النموذج لإضافة واحد.",
+    "noModelProviderAvailable": "لا يوجد مزوّد يقدّم صيغة رسائل يستخدمها هذا الوكيل. أضف واحدًا في مزوّدي النماذج.",
     "claude": {
       "authMode": "وضع المصادقة",
       "officialSubscription": "الاشتراك الرسمي",
@@ -4839,42 +4860,18 @@
   },
   "ModelProviderSettings": {
     "sectionTitle": "مزودو النماذج",
-    "sectionDescription": "إدارة بيانات اعتماد مزودي API للوكلاء.",
+    "sectionDescription": "أضف كل مزوّد API مرة واحدة فقط، مع نقطة الوصول لكل صيغة رسائل يقدّمها. يمكن لأي وكيل يستخدم إحدى هذه الصيغ أن يستخدمه.",
     "filterAll": "الكل",
-    "providerListTitle": "المزودون المُعدّون",
     "addProvider": "إضافة مزود",
     "editProvider": "تعديل المزود",
     "noProviders": "لم يتم تكوين أي مزود نماذج بعد.",
     "providerName": "الاسم",
     "providerNamePlaceholder": "مثال: OpenAI، Anthropic",
-    "apiUrl": "عنوان API",
-    "apiUrlPlaceholder": "https://api.openai.com/v1",
     "apiKey": "مفتاح API",
     "apiKeyPlaceholder": "sk-...",
-    "apiKeyKeepCurrent": "اتركه فارغاً للإبقاء على الحالي",
-    "agentTypes": "أنواع الوكلاء",
-    "agentTypesRequired": "يجب اختيار نوع وكيل واحد على الأقل.",
-    "agentType": "نوع الوكيل",
-    "agentTypeRequired": "نوع الوكيل مطلوب.",
-    "agentTypeImmutableHint": "لا يمكن تغيير نوع الوكيل بعد الإنشاء.",
-    "model": "النموذج",
-    "modelPlaceholderCodex": "gpt-6.2-sol / gpt-6.2-astra",
-    "modelPlaceholderGemini": "gemini-3-pro-preview",
-    "claudeMainModel": "النموذج الرئيسي",
-    "claudeReasoningModel": "نموذج الاستدلال (التفكير)",
-    "claudeHaikuDefaultModel": "نموذج Haiku الافتراضي",
-    "claudeSonnetDefaultModel": "نموذج Sonnet الافتراضي",
-    "claudeOpusDefaultModel": "نموذج Opus الافتراضي",
-    "claudeFableDefaultModel": "نموذج Fable الافتراضي",
-    "claudeCustomModelOption": "معرّف النموذج المخصّص",
-    "claudeCustomModelOptionName": "اسم النموذج المخصّص",
-    "claudeCustomModelOptionDescription": "وصف النموذج المخصّص",
-    "claudeCustomModelOptionHint": "يضيف عنصرًا مخصّصًا واحدًا إلى محدِّد نماذج Claude (مثل نموذج خلف بوابة/وكيل مخصّص). الاسم والوصف اختياريان لأغراض العرض فقط.",
     "nameRequired": "اسم المزود مطلوب.",
-    "apiUrlRequired": "عنوان API مطلوب.",
     "apiKeyRequired": "مفتاح API مطلوب.",
     "loadFailed": "فشل تحميل المزودين.",
-    "saveFailed": "فشل حفظ التغييرات.",
     "createSuccess": "تم إنشاء المزود.",
     "editSuccess": "تم تحديث المزود.",
     "deleteSuccess": "تم حذف المزود.",
@@ -6533,6 +6530,9 @@
     "followUpPlaceholderVerify": "اختياري: هل من شيء ينبغي فحصه بعناية؟",
     "followUpPlaceholderRetry": "اختياري: ما الذي ينبغي فعله بشكل مختلف؟ مثلاً: شغّل pnpm install أولاً",
     "followUpPlaceholderRequeue": "اختياري: لماذا ألغيتها، وما الذي يجب أن يتغيّر هذه المرة؟",
+    "requeueSessionLabel": "جلسة التشغيل التالي",
+    "requeueSessionContinue": "متابعة الجلسة الملغاة",
+    "requeueSessionFresh": "البدء من جديد في جلسة جديدة",
     "actionArchive": "أرشفة",
     "actionUnarchive": "إلغاء الأرشفة",
     "actionDefer": "المعالجة لاحقًا",
@@ -7011,7 +7011,8 @@
         "provider_not_found": "لم يعد مزوّد النماذج المرتبط موجودًا.",
         "key_source_not_allowed": "تُجلب قائمة المزوّد المرتبط بمفتاح المزوّد نفسه.",
         "config_changed": "تغيّرت إعدادات Codex أثناء الحفظ؛ حاول مرة أخرى.",
-        "database": "تعذّرت قراءة الإعدادات: {message}"
+        "database": "تعذّرت قراءة الإعدادات: {message}",
+        "provider_endpoint_missing": "مزوّد النماذج المرتبط لا يملك نقطة وصول OpenAI Responses."
       }
     }
   },
@@ -10349,6 +10350,7 @@
     },
     "timeline": {
       "loadOlder": "تحميل الأقدم",
+      "loadingOlder": "جارٍ تحميل الرسائل الأقدم…",
       "empty": "ألقِ التحية، أو اطلب منه أن يتولّى أمرًا ما.",
       "newMessages": "رسائل جديدة",
       "openTask": "فتح في اللوحة",
@@ -12114,7 +12116,9 @@
         "title": "هل تريد ترك هذا الأمر؟",
         "description": "سيخرج «{summary}» من أمورك المفتوحة.",
         "confirm": "ترك"
-      }
+      },
+      "listMore": "عرض الكل ({count} أخرى)",
+      "listLess": "عرض أقل"
     },
     "due": {
       "tomorrow": "غدًا {time}",
@@ -12997,7 +13001,6 @@
         "loose": "أمور معلّقة",
         "yesterday": "يومك أمس"
       },
-      "more": "…و{count} أخرى",
       "bot": {
         "done": "أنهى {count} ({titles})",
         "idle": "لم يُنهِ شيئًا",

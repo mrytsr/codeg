@@ -257,6 +257,9 @@ import type {
   ChatChannelMessageLog,
   WebhookConfig,
   ModelProviderInfo,
+  ProviderEndpoint,
+  ProviderModelEntry,
+  ProviderProtocol,
   UpdateModelProviderResult,
   OpencodePluginList,
   OpenCodeCatalogProvider,
@@ -783,15 +786,27 @@ export async function acpUpdateAgentEnv(
   params: {
     enabled: boolean
     env: Record<string, string>
-    modelProviderId?: number | null
+    /** The provider to bind; absent or null unbinds. */
+    binding?: ProviderBindingArgs | null
   }
 ): Promise<number> {
   return getTransport().call("acp_update_agent_env", {
     agentType,
     enabled: params.enabled,
     env: params.env,
-    modelProviderId: params.modelProviderId ?? null,
+    modelProviderId: params.binding?.modelProviderId ?? null,
+    modelProviderProtocol: params.binding?.modelProviderProtocol ?? null,
+    modelProviderModel: params.binding?.modelProviderModel ?? null,
   })
+}
+
+/** A provider binding as `acp_update_agent_env` takes it: the provider, the
+ *  format to talk it in (the agent's first one it serves when null), and the
+ *  agent's own model value for it. */
+export interface ProviderBindingArgs {
+  modelProviderId: number
+  modelProviderProtocol: ProviderProtocol | null
+  modelProviderModel: string | null
 }
 
 /** Returns the number of running sessions left on stale config by this save
@@ -2875,6 +2890,28 @@ export async function personalAgentActivityDismiss(
   mark: string
 ): Promise<void> {
   return getTransport().call("personal_agent_activity_dismiss", { mark })
+}
+
+/** [Ignore] on a card waiting on the owner — in the conversation, or its
+ *  activity row: the card as it stands waits on nobody until it moves on
+ *  (out of the face, the roster and the activity), still answerable. */
+export async function personalAgentNoticeIgnore(
+  noticeId: number,
+  /** What it answers to, as the owner saw it — refused when the card has
+   *  moved on since, so what it is now is never hidden by mistake: where it
+   *  stood (`phase`), its notice as the row read it (`updatedAt`); and the
+   *  row's own mark kept with the card's in one write (`rowMark`), for a
+   *  row that waits on more than the card. */
+  expect: {
+    phase?: string | null
+    updatedAt?: string | null
+    rowMark?: string | null
+  }
+): Promise<void> {
+  return getTransport().call("personal_agent_notice_ignore", {
+    noticeId,
+    expect,
+  })
 }
 
 /** An assistant's routines, with their latest runs (6.9). */
@@ -5210,18 +5247,22 @@ export async function workTaskRetry(
 /**
  * canceled → todo (back onto the board; started again explicitly). `note`
  * (optional) reaches the next run's prompt — a cancel usually had a reason.
+ * `continueSession` makes that run resume the canceled session instead of
+ * starting over in a new one.
  */
 export async function workTaskRequeue(
   id: number,
   note?: string | null,
   blocks?: PromptInputBlock[] | null,
-  allowDuplicateSource?: boolean
+  allowDuplicateSource?: boolean,
+  continueSession?: boolean
 ): Promise<void> {
   return getTransport().call("work_task_requeue", {
     id,
     note: note ?? null,
     blocks: stripUploadedTaskBlocks(blocks),
     allowDuplicateSource: allowDuplicateSource ?? false,
+    continueSession: continueSession ?? false,
   })
 }
 
@@ -6906,38 +6947,38 @@ export async function listModelProviders(): Promise<ModelProviderInfo[]> {
   return getTransport().call("list_model_providers")
 }
 
-export async function createModelProvider(params: {
+export interface ModelProviderInput {
   name: string
-  apiUrl: string
   apiKey: string
-  agentType: string
-  model?: string | null
-}): Promise<ModelProviderInfo> {
+  endpoints: ProviderEndpoint[]
+  models?: ProviderModelEntry[]
+  presetId?: string | null
+}
+
+export async function createModelProvider(
+  input: ModelProviderInput
+): Promise<ModelProviderInfo> {
   return getTransport().call("create_model_provider", {
-    name: params.name,
-    apiUrl: params.apiUrl,
-    apiKey: params.apiKey,
-    agentType: params.agentType,
-    model: params.model ?? null,
+    input: {
+      name: input.name,
+      apiKey: input.apiKey,
+      endpoints: input.endpoints,
+      models: input.models ?? [],
+      presetId: input.presetId ?? null,
+    },
   })
 }
 
-export async function updateModelProvider(params: {
+/** An edit; an omitted field is left as it is. `presetId: ""` clears it. */
+export async function updateModelProvider(input: {
   id: number
-  name?: string | null
-  apiUrl?: string | null
-  apiKey?: string | null
-  agentType?: string | null
-  model?: string | null
+  name?: string
+  apiKey?: string
+  endpoints?: ProviderEndpoint[]
+  models?: ProviderModelEntry[]
+  presetId?: string
 }): Promise<UpdateModelProviderResult> {
-  return getTransport().call("update_model_provider", {
-    id: params.id,
-    name: params.name ?? null,
-    apiUrl: params.apiUrl ?? null,
-    apiKey: params.apiKey ?? null,
-    agentType: params.agentType ?? null,
-    model: params.model ?? null,
-  })
+  return getTransport().call("update_model_provider", { input })
 }
 
 export async function deleteModelProvider(id: number): Promise<void> {

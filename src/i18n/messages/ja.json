@@ -1127,6 +1127,26 @@
     "antigravity": {
       "configDescription": "サインインは Antigravity CLI 自身が管理します。codeg は `agy acp` を直接起動し、この設定は認証方式の選択のみを行います。Google アカウント方式は CLI にキャッシュされたログインを再利用し（このマシンにブラウザがない場合は下のブラウザなしサインインを使用してください）、API キー方式はここに入力した認証情報を読み込みます。モデルとセッションモードは ACP 経由で通知されるため、入力欄のセレクターでセッションごとに管理されます。",
       "methodLabel": "Authentication method",
+      "sourceLabel": "モデルの取得元",
+      "sourceGoogle": "Google ログインまたは Google API キー",
+      "providerHint": "セッションのモデル一覧と各ターンは、このプロバイダーのエンドポイントに送られ、キーは Bearer トークンとして渡されます。Google 認証の設定は保持され、戻すと再び有効になります。",
+      "geminiFormatHint": "Gemini 形式では Antigravity がリクエストに Vertex 形式の labels を含め、キーを Bearer トークンで送ります。多くの Gemini 互換ゲートウェイはこれを拒否します。ゲートウェイが Antigravity 向けでない限り OpenAI Chat Completions を使ってください。",
+      "levels": {
+        "title": "推論レベル",
+        "description": "Antigravity は、レベル別のバリアントとして一覧にあるモデルにだけ推論レベルを提供しますが、ゲートウェイはレベルなしの ID を返します。各モデルが対応するレベルを選んでください。どれか 1 つでもレベルがあれば、セッションはゲートウェイの一覧の代わりにこの一覧を使います。",
+        "models": "モデル",
+        "empty": "まだモデルがありません。プロバイダーのモデルを取得するか、追加してください。",
+        "defaultLevel": "既定",
+        "defaultLevelOf": "{id} の既定の推論レベル",
+        "unverified": "Antigravity はこのモデルを {id} とレベルではなく「{id}-high」として送る可能性があり、ゲートウェイが受け付けないことがあります。",
+        "names": {
+          "low": "低",
+          "medium": "中",
+          "high": "高",
+          "xhigh": "特高",
+          "max": "最大"
+        }
+      },
       "methods": {
         "oauth-personal": "Sign in with Google",
         "oauth-business": "Gemini Enterprise",
@@ -1226,7 +1246,8 @@
       "baseUrlHint": "空欄なら公式エンドポイント。独自のものは DeepSeek の Anthropic 互換 Messages API が必要です。",
       "baseUrlInvalid": "クエリ文字列を含まない完全な http(s) URL を入力してください（例：https://api.deepseek.com/anthropic）",
       "apiKeyLabel": "API キー",
-      "apiKeyHint": "DEEPSEEK_API_KEY として渡されます。deepseek-acp --setup で保存したキーが優先されるため、変更するにはそちらで再ログインしてください。"
+      "apiKeyHint": "DEEPSEEK_API_KEY として渡されます。deepseek-acp --setup で保存したキーが優先されるため、変更するにはそちらで再ログインしてください。",
+      "sourceLabel": "接続方法"
     },
     "codex": {
       "configDescription": "API URL・API キー・モデルをすばやく設定し、`auth.json` / `config.toml` と同期します。",
@@ -1614,9 +1635,9 @@
     "modelProviderSourceHint": "プロバイダーとモデルは「モデルプロバイダー」で設定します。下のモデル設定欄は非表示になります。",
     "nativeConfigSource": "ネイティブ設定",
     "modelProvider": "モデルプロバイダー",
-    "modelProviderHint": "設定済みモデルプロバイダーの API URL、API Key、モデルを使用します。",
+    "modelProviderHint": "設定済みモデルプロバイダーのエンドポイントと API キーを使います。モデルはここで設定します。",
     "selectModelProvider": "モデルプロバイダーを選択",
-    "noModelProviderAvailable": "このエージェントにはモデルプロバイダーが設定されていません。モデルプロバイダー設定で追加してください。",
+    "noModelProviderAvailable": "このエージェントが使うメッセージ形式に対応するプロバイダーがありません。「モデルプロバイダー」で追加してください。",
     "claude": {
       "authMode": "認証方式",
       "officialSubscription": "公式サブスクリプション",
@@ -4839,42 +4860,18 @@
   },
   "ModelProviderSettings": {
     "sectionTitle": "モデルプロバイダー",
-    "sectionDescription": "エージェントのAPIプロバイダー認証情報を管理します。",
+    "sectionDescription": "API プロバイダーは一度だけ追加し、対応するメッセージ形式ごとにエンドポイントを設定します。いずれかの形式を使うエージェントなら誰でも利用できます。",
     "filterAll": "すべて",
-    "providerListTitle": "設定済みプロバイダー",
     "addProvider": "プロバイダーを追加",
     "editProvider": "プロバイダーを編集",
     "noProviders": "モデルプロバイダーはまだ設定されていません。",
     "providerName": "名前",
     "providerNamePlaceholder": "例: OpenAI、Anthropic",
-    "apiUrl": "API URL",
-    "apiUrlPlaceholder": "https://api.openai.com/v1",
     "apiKey": "APIキー",
     "apiKeyPlaceholder": "sk-...",
-    "apiKeyKeepCurrent": "空欄のまま現在の値を維持",
-    "agentTypes": "エージェントタイプ",
-    "agentTypesRequired": "少なくとも1つのエージェントタイプを選択してください。",
-    "agentType": "エージェントタイプ",
-    "agentTypeRequired": "エージェントタイプを選択してください。",
-    "agentTypeImmutableHint": "エージェントタイプは作成後に変更できません。",
-    "model": "モデル",
-    "modelPlaceholderCodex": "gpt-6.2-sol / gpt-6.2-astra",
-    "modelPlaceholderGemini": "gemini-3-pro-preview",
-    "claudeMainModel": "メインモデル",
-    "claudeReasoningModel": "推論モデル（思考）",
-    "claudeHaikuDefaultModel": "デフォルトの Haiku モデル",
-    "claudeSonnetDefaultModel": "デフォルトの Sonnet モデル",
-    "claudeOpusDefaultModel": "デフォルトの Opus モデル",
-    "claudeFableDefaultModel": "デフォルトの Fable モデル",
-    "claudeCustomModelOption": "カスタムモデル ID",
-    "claudeCustomModelOptionName": "カスタムモデル名",
-    "claudeCustomModelOptionDescription": "カスタムモデルの説明",
-    "claudeCustomModelOptionHint": "Claude のモデル選択メニューにカスタム項目を1つ追加します（例: カスタムゲートウェイ/プロキシ経由のモデル）。名前と説明は任意の表示用設定です。",
     "nameRequired": "プロバイダー名は必須です。",
-    "apiUrlRequired": "API URLは必須です。",
     "apiKeyRequired": "APIキーは必須です。",
     "loadFailed": "プロバイダーの読み込みに失敗しました。",
-    "saveFailed": "変更の保存に失敗しました。",
     "createSuccess": "プロバイダーを作成しました。",
     "editSuccess": "プロバイダーを更新しました。",
     "deleteSuccess": "プロバイダーを削除しました。",
@@ -6533,6 +6530,9 @@
     "followUpPlaceholderVerify": "任意：重点的に確認してほしい点はありますか？",
     "followUpPlaceholderRetry": "任意：今回はどう変えますか？例：先に pnpm install を実行",
     "followUpPlaceholderRequeue": "任意：なぜ中止したのか、今回は何を変えるかを書いてください。",
+    "requeueSessionLabel": "次回実行のセッション",
+    "requeueSessionContinue": "元のセッションを続ける",
+    "requeueSessionFresh": "新しいセッションでやり直す",
     "actionArchive": "アーカイブ",
     "actionUnarchive": "アーカイブ解除",
     "actionDefer": "後で対応",
@@ -7011,7 +7011,8 @@
         "provider_not_found": "紐付けたモデルプロバイダーが存在しません。",
         "key_source_not_allowed": "紐付けたプロバイダーの一覧は、そのプロバイダー自身のキーで取得します。",
         "config_changed": "保存中に Codex の設定が別の場所で変更されました。もう一度お試しください。",
-        "database": "設定を読み込めませんでした：{message}"
+        "database": "設定を読み込めませんでした：{message}",
+        "provider_endpoint_missing": "バインドされたモデルプロバイダーに OpenAI Responses エンドポイントがありません。"
       }
     }
   },
@@ -10349,6 +10350,7 @@
     },
     "timeline": {
       "loadOlder": "以前の記録を読み込む",
+      "loadingOlder": "以前の記録を読み込み中…",
       "empty": "あいさつするか、何か任せてみましょう。",
       "newMessages": "ここから新着メッセージ",
       "openTask": "ボードで開く",
@@ -12114,7 +12116,9 @@
         "title": "この件を取りやめますか？",
         "description": "「{summary}」は案件から外れます。",
         "confirm": "取りやめる"
-      }
+      },
+      "listMore": "すべて表示（ほか {count} 件）",
+      "listLess": "折りたたむ"
     },
     "due": {
       "tomorrow": "明日 {time}",
@@ -12997,7 +13001,6 @@
         "loose": "やりかけのこと",
         "yesterday": "昨日のあなた"
       },
-      "more": "…ほか {count} 件",
       "bot": {
         "done": "{count} 件完了（{titles}）",
         "idle": "完了なし",
