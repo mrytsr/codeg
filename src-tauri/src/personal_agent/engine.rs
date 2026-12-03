@@ -3320,33 +3320,70 @@ impl PersonalAgentEngine {
         batches.sort_unstable();
         batches.dedup();
         let mut dispatched = Vec::new();
+        // Every turn behind it gave way to the owner's message — none
+        // failed, and no message of the owner's is sent again: what it was
+        // handling is to be carried on.
+        let mut gave_way = resent_from.is_empty();
         for b in &batches {
             for d in svc::dispatches_of_batch(&self.db.conn, *b).await.unwrap_or_default() {
                 dispatched.push(format!("d{} \"{}\" ({:?}, {:?})", d.id, d.title, d.mode, d.state));
             }
+            if gave_way && !self.gave_way(*b).await {
+                gave_way = false;
+            }
         }
-        Some(cards::interrupted_note(&dispatched))
+        Some(cards::interrupted_note(&dispatched, gave_way))
     }
 
-    /// Whether any of `events` was put back by a turn that gave way to the
-    /// owner's message.
-    pub(super) async fn any_yielded(&self, events: &[crate::db::entities::personal_agent_event::Model]) -> bool {
-        let mut seen: Vec<i32> = Vec::new();
-        for b in events.iter().filter_map(|e| e.requeued_from) {
-            if seen.contains(&b) {
-                continue;
-            }
-            seen.push(b);
-            let why = svc::get_batch(&self.db.conn, b)
-                .await
-                .ok()
-                .flatten()
-                .and_then(|batch| svc::batch_why(&batch));
-            if why.as_deref() == Some("preempted") {
-                return true;
+    /// How many of `events` were put back by a turn that gave way to the
+    /// owner's message: none, some (the rest came in since, or were put
+    /// back by a turn that failed), or all. Counted as the delivery shows
+    /// them: updates under one `coalesce_key` are one line (the newest,
+    /// [`Self::event_lines`]), which that turn was handling when any of
+    /// them was put back by it.
+    pub(super) async fn yielded(
+        &self,
+        events: &[crate::db::entities::personal_agent_event::Model],
+    ) -> cards::Yielded {
+        let mut verdicts: Vec<(i32, bool)> = Vec::new();
+        // Each shown line, and whether that turn was handling it.
+        let mut lines: Vec<(Option<&str>, bool)> = Vec::new();
+        for e in events {
+            let gave_way = match e.requeued_from {
+                Some(b) => match verdicts.iter().find(|(seen, _)| *seen == b) {
+                    Some((_, v)) => *v,
+                    None => {
+                        let v = self.gave_way(b).await;
+                        verdicts.push((b, v));
+                        v
+                    }
+                },
+                None => false,
+            };
+            let key = e.coalesce_key.as_deref();
+            match lines.iter_mut().find(|(k, _)| key.is_some() && *k == key) {
+                Some((_, line)) => *line |= gave_way,
+                None => lines.push((key, gave_way)),
             }
         }
-        false
+        let any = lines.iter().any(|(_, v)| *v);
+        let all = !lines.is_empty() && lines.iter().all(|(_, v)| *v);
+        match (any, all) {
+            (false, _) => cards::Yielded::No,
+            (true, false) => cards::Yielded::Partly,
+            (true, true) => cards::Yielded::All,
+        }
+    }
+
+    /// Whether batch `b` ended by giving way to the owner's message.
+    async fn gave_way(&self, b: i32) -> bool {
+        svc::get_batch(&self.db.conn, b)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|batch| svc::batch_why(&batch))
+            .as_deref()
+            == Some("preempted")
     }
 
     /// The batches whose ledger a delivery re-delivering `direct` inherits:
@@ -3710,8 +3747,8 @@ impl PersonalAgentEngine {
         }
         // Events that gave way to the owner's message follow it: the message
         // is what cut in, the events are what it cut into.
-        let owner_first = !owners.is_empty() && self.any_yielded(&events).await;
-        let text = cards::delivery_text(&cards_text, events_text.as_deref(), &owner_lines, owner_first);
+        let yielded = self.yielded(&events).await;
+        let text = cards::delivery_text(&cards_text, events_text.as_deref(), &owner_lines, yielded);
         // An event alone, no message: the reply answers that event.
         let auto_quote = if owners.is_empty() && messages.is_empty() && event_lines.len() == 1 {
             event_lines[0].row_id

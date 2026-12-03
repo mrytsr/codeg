@@ -602,9 +602,14 @@ async fn dispatch_state(engine: &PersonalAgentEngine, id: i32) -> crate::db::ent
 /// Work that failed a while ago: its assistant's moment to pick it up
 /// first (B6) is over.
 async fn age_failure(engine: &PersonalAgentEngine, id: i32) {
+    age_failure_by(engine, id, 10).await;
+}
+
+/// Dispatch `id` as failed `minutes` ago.
+async fn age_failure_by(engine: &PersonalAgentEngine, id: i32, minutes: i64) {
     use sea_orm::{ActiveModelTrait, Set};
     let mut am: crate::db::entities::personal_agent_dispatch::ActiveModel = dispatch_state(engine, id).await.into();
-    let then = chrono::Utc::now() - chrono::Duration::minutes(10);
+    let then = chrono::Utc::now() - chrono::Duration::minutes(minutes);
     am.finished_at = Set(Some(then));
     am.updated_at = Set(then);
     am.update(&engine.db.conn).await.unwrap();
@@ -679,6 +684,9 @@ async fn a_put_back_event_lists_what_the_interrupted_turn_dispatched() {
     let note = engine.interrupted_note(&pending, &[]).await.expect("a note");
     assert!(note.contains("Fix the login"), "{note}");
     assert!(!note.contains("dispatched nothing"), "{note}");
+    // A restart broke it off: not a turn that gave way.
+    assert!(note.contains("interrupted before it finished"), "{note}");
+    assert!(!note.contains("carry on"), "{note}");
 }
 
 #[tokio::test]
@@ -4493,8 +4501,14 @@ async fn the_owners_message_cuts_into_a_turn_that_carries_none_of_theirs() {
     assert_eq!(pending[0].id, event);
     assert_eq!(pending[0].requeues, 0, "giving way is not a failure");
     assert_eq!(pending[0].requeued_from, Some(batch));
-    assert!(engine.any_yielded(&pending).await);
-    assert!(engine.interrupted_note(&pending, &[]).await.is_some(), "the next turn is told");
+    assert_eq!(engine.yielded(&pending).await, super::cards::Yielded::All);
+    // The next turn is told it gave way — not that it failed — and to carry
+    // on with what it was handling.
+    let note = engine.interrupted_note(&pending, &[]).await.expect("the next turn is told");
+    assert!(note.contains("so the owner's message could go first"), "{note}");
+    assert!(note.contains("carry on with it"), "{note}");
+    assert!(!note.contains("interrupted before it finished"), "{note}");
+    assert!(!note.contains("answer the owner"), "the order is the events' lead line's: {note}");
     // The reply is settled as having given way, not as an error.
     let r = svc::get_row(&engine.db.conn, reply).await.unwrap().unwrap();
     assert_eq!(data_of(&r)["state"], "interrupted");
@@ -4517,6 +4531,101 @@ async fn the_owners_message_cuts_into_a_turn_that_carries_none_of_theirs() {
     assert_eq!(back, vec![event]);
     let again = svc::pending_events(&engine.db.conn, engine.bot().await).await.unwrap();
     assert_eq!(again[0].requeues, 1);
+}
+
+/// News of dispatch `d` (its updates coalesce under `dispatch:<d>`), queued
+/// under `key`; handed to a new batch when `batch` says so.
+async fn dispatch_news(
+    engine: &PersonalAgentEngine,
+    seg: i32,
+    d: i32,
+    key: &str,
+    batch: bool,
+) -> Option<i32> {
+    assert!(svc::insert_event(
+        &engine.db.conn,
+        engine.bot().await,
+        "dispatch_status",
+        key,
+        Some(format!("dispatch:{d}")),
+        format!("Dispatch #{d}: {key}"),
+        None,
+        true,
+    )
+    .await
+    .unwrap());
+    if !batch {
+        return None;
+    }
+    let b = svc::create_batch(&engine.db.conn, engine.bot().await, seg, BatchKind::Delivery, None)
+        .await
+        .unwrap();
+    let events = svc::pending_events(&engine.db.conn, engine.bot().await).await.unwrap();
+    let id = events.iter().find(|e| e.source_key.ends_with(key)).unwrap().id;
+    svc::mark_events_delivered(&engine.db.conn, &[id], b.id).await.unwrap();
+    Some(b.id)
+}
+
+/// Events of a turn that gave way, with others beside them: those put
+/// back by a turn that failed make the note the plain one (not all of it
+/// gave way), and fresh ones make the events only partly yielded — counted
+/// as the delivery shows them, one line per dispatch.
+#[tokio::test]
+async fn events_that_gave_way_beside_others_are_not_said_to_be_all_that() {
+    use super::cards::Yielded;
+    let (engine, _tmp) = configured().await;
+    let seg = open_segment(&engine).await;
+    // News of dispatch 4 that gave way to the owner's message.
+    let yielded_batch = dispatch_news(&engine, seg, 4, "dispatch:4:0:running:turn", true)
+        .await
+        .unwrap();
+    svc::set_batch_why(&engine.db.conn, yielded_batch, "preempted").await.unwrap();
+    svc::yield_batch_events(&engine.db.conn, yielded_batch).await.unwrap();
+    let only_yielded = svc::pending_events(&engine.db.conn, engine.bot().await).await.unwrap();
+    assert_eq!(engine.yielded(&only_yielded).await, Yielded::All);
+    let note = engine.interrupted_note(&only_yielded, &[]).await.unwrap();
+    assert!(note.contains("it did not fail"), "{note}");
+
+    // A newer update of the same dispatch came in since: the delivery shows
+    // only it, for the dispatch that turn was handling — all of it still.
+    dispatch_news(&engine, seg, 4, "dispatch:4:1:completed:turn", false).await;
+    let superseded = svc::pending_events(&engine.db.conn, engine.bot().await).await.unwrap();
+    assert_eq!(superseded.len(), 2);
+    assert_eq!(engine.event_lines(&superseded).await.len(), 1, "one line per dispatch");
+    assert_eq!(engine.yielded(&superseded).await, Yielded::All);
+
+    // News of another dispatch came in since: never handed to that turn.
+    dispatch_news(&engine, seg, 5, "dispatch:5:0:completed:turn", false).await;
+    let with_fresh = svc::pending_events(&engine.db.conn, engine.bot().await).await.unwrap();
+    assert_eq!(with_fresh.len(), 3);
+    assert_eq!(engine.yielded(&with_fresh).await, Yielded::Partly);
+    // The fresh ones have no turn behind them: the note is still of one
+    // that gave way.
+    let note = engine.interrupted_note(&with_fresh, &[]).await.unwrap();
+    assert!(note.contains("it did not fail"), "{note}");
+
+    // News of a third a failed turn put back.
+    let failed_batch = dispatch_news(&engine, seg, 6, "dispatch:6:0:completed:turn", true)
+        .await
+        .unwrap();
+    svc::requeue_batch_events(&engine.db.conn, failed_batch).await.unwrap();
+    let mixed = svc::pending_events(&engine.db.conn, engine.bot().await).await.unwrap();
+    assert_eq!(mixed.len(), 4);
+    assert_eq!(engine.yielded(&mixed).await, Yielded::Partly);
+    let note = engine.interrupted_note(&mixed, &[]).await.unwrap();
+    assert!(note.contains("interrupted before it finished"), "{note}");
+    assert!(!note.contains("did not fail"), "{note}");
+    assert!(!note.contains("carry on"), "{note}");
+
+    // Nothing put back by a turn that gave way: none yielded.
+    let failed_only: Vec<_> = mixed
+        .iter()
+        .filter(|e| e.requeued_from == Some(failed_batch))
+        .cloned()
+        .collect();
+    assert_eq!(failed_only.len(), 1);
+    assert_eq!(engine.yielded(&failed_only).await, Yielded::No);
+    assert_eq!(engine.yielded(&[]).await, Yielded::No);
 }
 
 #[tokio::test]
@@ -17429,11 +17538,14 @@ async fn the_morning_brief_comes_when_the_owner_shows_up_and_is_brought_to_them_
     )
     .await
     .unwrap();
+    // The failure waited a while: the brief lists only what has. Aged, not
+    // `now` moved on: the brief is brought at the real clock, and a `now`
+    // past the owner's day break (04:00) would file it under a day the
+    // real clock has not reached — an earlier day's brief, let go quietly.
+    age_failure_by(&worker, failed, super::brief::NEEDS_SETTLE_MINUTES + 5).await;
     let seg = open_segment(&primary).await;
     let (mut rx, state) = live_connection(&primary, seg, "pa-27a").await;
-    // The failure waited a while: the brief lists only what has.
-    let now = super::clock::now()
-        + chrono::Duration::minutes(super::brief::NEEDS_SETTLE_MINUTES + 5);
+    let now = super::clock::now();
 
     // Away, nothing learned of their hours: it waits for them.
     host.brief_tick_at(now).await;
@@ -17515,8 +17627,10 @@ async fn the_morning_brief_comes_when_the_owner_shows_up_and_is_brought_to_them_
     );
     assert_eq!(sent[0].level, Level::Normal);
 
-    // Once a day.
-    host.brief_tick_at(now + chrono::Duration::minutes(5)).await;
+    // Once a day: a look later the same day (still before its break).
+    let day_end = super::today::day_of(now, primary.owner_tz().await).1;
+    let later = (now + chrono::Duration::minutes(5)).min(day_end - chrono::Duration::seconds(1));
+    host.brief_tick_at(later).await;
     assert_eq!(briefs_of(&host, "brief", now).await.len(), 1);
     assert!(host.reach.take_sent().is_empty());
     assert!(super::today::today(&host.db, &host.manager, now)
@@ -17742,12 +17856,12 @@ async fn a_brief_goes_after_the_owners_message_in_a_turn_of_its_own() {
     let (host, w, _tmp) = briefing(owner_here(None)).await;
     let primary = host.primary();
     let worker = host.engine_for(Some(w)).await.unwrap();
-    session_dispatch(&worker, DispatchState::Failed, "pa-27o").await;
+    let failed = session_dispatch(&worker, DispatchState::Failed, "pa-27o").await;
+    // The failure waited a while: the brief lists only what has.
+    age_failure_by(&worker, failed, super::brief::NEEDS_SETTLE_MINUTES + 5).await;
     let seg = open_segment(&primary).await;
     let (mut rx, state) = live_connection(&primary, seg, "pa-27b").await;
-    // The failure waited a while: the brief lists only what has.
-    let now = super::clock::now()
-        + chrono::Duration::minutes(super::brief::NEEDS_SETTLE_MINUTES + 5);
+    let now = super::clock::now();
     host.brief_tick_at(now).await;
     let msg = primary
         .send_owner_message("what's up?".into(), Vec::new(), None)
