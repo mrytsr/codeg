@@ -225,6 +225,11 @@ export type ContentBlock =
       status?: ToolCallStatus | null
       /** Real tool/page name when this card is not Codex image generation. */
       label?: string | null
+      /**
+       * Text an ordinary tool returned next to its image. Never a prompt: that
+       * is `revised_prompt`, which only image generation sets.
+       */
+      output_text?: string | null
     }
   | {
       type: "tool_use"
@@ -2293,6 +2298,22 @@ export interface ThreadView {
   dispatches: ThreadDispatch[]
 }
 
+/** What a dispatch was handed: its bundle of the owner's words, as far as
+ *  it goes and as far as its work has it. */
+export interface DispatchHandoff {
+  version: number
+  delivered_version?: number | null
+  /** The owner's own words, the first of them, cut. */
+  owner_excerpt: string | null
+  /** With no words of the owner's: what codeg has the work do, cut. */
+  task_excerpt?: string | null
+  notes: string | null
+  /** The inputs it came from (#83, m4, …). */
+  sources: string[]
+  /** Added to since its work last got it: on its way. */
+  pending?: boolean
+}
+
 export interface DispatchInfo {
   id: number
   mode: DispatchMode
@@ -2323,8 +2344,8 @@ export interface DispatchInfo {
   /** How many of its work's questions and plan approvals its assistant
    *  answered for the owner (7.3.1). */
   answered_for_you: number
-  /** What done looks like, as its assistant wrote it (7.5). */
-  done_when?: string | null
+  /** What it was handed: the owner's words and the assistant's notes. */
+  handoff?: DispatchHandoff | null
   /** Its latest round of acceptance, when it has one (7.5). */
   acceptance?: AcceptanceInfo | null
   /** For a check codeg sent out: the dispatch it checks, and which round. */
@@ -2431,6 +2452,7 @@ export type ForgeRefusalCode =
   | "draft"
   | "after_acceptance"
   | "not_accepted"
+  | "requirement_updated"
   | "not_delivered"
   | "checks_unreadable"
   | "checks_partial"
@@ -3604,6 +3626,9 @@ export interface PersonalAgentActivity {
   /** Open cards on the timeline the owner ignored as they stand: waiting
    *  on nobody. Left out by an older codeg. */
   ignored_cards?: number[]
+  /** The work (dispatch ids) the owner ignored that still stands as it did
+   *  then: its card says it was. Left out by an older codeg. */
+  ignored_work?: number[]
   dispatches: DispatchInfo[]
   day_start: string
   day_end: string
@@ -4107,12 +4132,16 @@ export interface StepLine {
   exit_code?: number
   hits?: number
   dispatch_id?: number
+  /** That dispatch's board task: what the owner knows it by. */
+  work_task_id?: number
+  /** That dispatch's title: what work with no board task is shown by. */
+  work_title?: string
 }
 
 export interface BotActivity {
   step: StepLine
   /** The handed-out work it is from (its brain at rest). */
-  work?: { dispatch_id: number; title: string }
+  work?: { dispatch_id: number; work_task_id?: number; title: string }
   /** The brain's turn: picks the wording that rotates. */
   turn?: number
 }
@@ -4128,6 +4157,9 @@ export interface BotHandWork {
   ladder: Ladder
   /** Its pull request, watched. */
   pr: PrFacts | null
+  /** The owner ignored it as it stands (its row waiting on them, or its
+   *  card): still on its hands, not a line that waits on them. */
+  ignored?: boolean
 }
 
 export interface BotAwaitedReply {
@@ -4219,6 +4251,8 @@ export interface BotImpact {
   workers?: { bot_id: number; name: string }[]
   running: {
     dispatch_id: number
+    /** Its board task: what the owner knows it by. */
+    work_task_id: number | null
     title: string
     mode: DispatchMode
     state: DispatchState
@@ -5839,6 +5873,7 @@ export type AcpEvent =
       type: "turn_complete"
       session_id: string
       stop_reason: string
+      origin?: "agent_initiated" | "agent_initiated_superseded"
     }
   | {
       // Synthetic notification-only event (chat-channel "user message" push).

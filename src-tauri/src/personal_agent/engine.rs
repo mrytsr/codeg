@@ -43,6 +43,7 @@ use super::workdir;
 use super::{DISPATCH_OWNER_LABEL, OWNER_LABEL};
 use crate::acp::manager::ConnectionManager;
 use crate::acp::reply_turn::{ReplySnapshot, ReplyStep};
+use crate::acp::types::TurnCompletionOrigin;
 use crate::acp::types::{AcpEvent, ConnectionStatus, EventEnvelope, PromptInputBlock};
 use crate::db::entities::personal_agent::{self as agent_entity, BotKind};
 use crate::db::entities::personal_agent_batch::{BatchKind, BatchStatus, BatchTrigger};
@@ -132,6 +133,11 @@ pub struct SegmentState {
     /// `USER.md`) it was last given; a change is sent at the next delivery.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_digest: Option<String>,
+    /// The fingerprint of codeg's skill for it (`SKILL.md`, as installed)
+    /// when this segment's agent last started from it or was told to read
+    /// it again; a change — codeg updated — is told at the next delivery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guide_digest: Option<String>,
     /// The owner's preferences as this segment's agent was last given them
     /// (`<codeg-prefs>`); a change is sent at the next delivery, with what
     /// changed.
@@ -541,6 +547,9 @@ pub struct PersonalAgentEngine {
     pub(super) reminder_lock: Mutex<()>,
     /// Serializes opening, moving and concluding rounds of acceptance (7.5).
     pub(super) accept_lock: Mutex<()>,
+    /// Serializes sending additions to the work's bundles: one pass at a
+    /// time, so an addition is never sent twice at once.
+    pub(super) handoff_lock: Mutex<()>,
     /// Serializes answering the owner's checks of messages (10.3): the
     /// same message is checked once at a time.
     pub(super) check_lock: Mutex<()>,
@@ -588,6 +597,10 @@ pub struct PersonalAgentEngine {
     /// in flight carrying them (the tests of the check itself turn it off).
     #[cfg(test)]
     pub(crate) quotes_trusted_for_test: AtomicBool,
+    /// Tests: a project's folder is taken as fit for any dispatch without
+    /// looking at it (the tests of the folder check itself turn it off).
+    #[cfg(test)]
+    pub(crate) folders_trusted_for_test: AtomicBool,
     /// This engine, for what a `&self` path hands to a task of its own (a
     /// merge's later look, a dispatch it starts).
     me: std::sync::Weak<PersonalAgentEngine>,
@@ -621,6 +634,7 @@ impl PersonalAgentEngine {
             card_lock: Mutex::new(()),
             reminder_lock: Mutex::new(()),
             accept_lock: Mutex::new(()),
+            handoff_lock: Mutex::new(()),
             check_lock: Mutex::new(()),
             watch_lock: Mutex::new(()),
             task_sync_lock: Mutex::new(()),
@@ -640,6 +654,8 @@ impl PersonalAgentEngine {
             reply_push: Mutex::new(ReplyPush::default()),
             #[cfg(test)]
             quotes_trusted_for_test: AtomicBool::new(true),
+            #[cfg(test)]
+            folders_trusted_for_test: AtomicBool::new(true),
         })
     }
 
@@ -963,6 +979,9 @@ impl PersonalAgentEngine {
                     self.liveness_tick().await;
                     self.reconcile_handed_over().await;
                     self.poll_task_dispatches().await;
+                    // Off the loop: a send can wait on a session resuming.
+                    let e = self.clone();
+                    tokio::spawn(async move { e.handoff_tick().await });
                     self.acceptance_tick().await;
                 }
                 _ = reconcile.tick() => {
@@ -1393,7 +1412,11 @@ impl PersonalAgentEngine {
 
     async fn on_own_event(&self, env: &EventEnvelope) {
         match &env.payload {
-            AcpEvent::TurnComplete { stop_reason, .. } => {
+            AcpEvent::TurnComplete {
+                origin: TurnCompletionOrigin::Prompt,
+                stop_reason,
+                ..
+            } => {
                 let (ours, token) = {
                     let st = self.state.lock().await;
                     let fenced = st
@@ -2796,6 +2819,10 @@ impl PersonalAgentEngine {
     ) -> Result<String, String> {
         let config = brain_of(row).ok_or("the personal agent's agent is not readable")?;
         let agent_type = AgentType::from_wire(&seg.agent_type).unwrap_or(config.agent_type);
+        // Its skill as this codeg writes it, before the first delivery after
+        // a restart (an update) tells it whether it changed — as the
+        // settings stand now, under the lock their changes take.
+        self.resync_skill().await;
         // The segment's own agent, with the brain's current options: a change
         // that applies within a session is meant to survive a reconnect.
         let (mode_id, values) = if agent_type == config.agent_type {
@@ -3295,7 +3322,7 @@ impl PersonalAgentEngine {
         let mut dispatched = Vec::new();
         for b in &batches {
             for d in svc::dispatches_of_batch(&self.db.conn, *b).await.unwrap_or_default() {
-                dispatched.push(format!("#{} \"{}\" ({:?}, {:?})", d.id, d.title, d.mode, d.state));
+                dispatched.push(format!("d{} \"{}\" ({:?}, {:?})", d.id, d.title, d.mode, d.state));
             }
         }
         Some(cards::interrupted_note(&dispatched))
@@ -3371,6 +3398,12 @@ impl PersonalAgentEngine {
         // A worker's facts about the owner: the primary's profile.
         let owner = self.owner_profile(row).await;
         let owner_digest = owner.as_deref().map(text_digest);
+        // codeg's skill for it as installed now: none when it has none.
+        let guide_text = workdir::skill_dir(&workdir, config.agent_type)
+            .filter(|_| settings.skill_enabled)
+            .map(|dir| workdir::read_text(&dir, workdir::SKILL_FILE))
+            .filter(|t| !t.trim().is_empty());
+        let guide_digest = guide_text.as_deref().map(text_digest);
 
         let mut cards_text: Vec<String> = Vec::new();
         let mut carried = Carried::default();
@@ -3425,6 +3458,26 @@ impl PersonalAgentEngine {
                 cards_text.push(cards::persona_update(&row.name, &soul, &rules));
                 carried.persona = true;
             }
+        }
+        // codeg's skill changed since the agent read it (codeg was updated):
+        // it is told what changed. A new session starts from it as it is; a
+        // compacted one keeps what it knew, so it is told too.
+        let guide_given = carried.handoff;
+        let guide_told = !guide_given
+            && guide_digest.is_some()
+            && seg_state.guide_digest != guide_digest;
+        if guide_told {
+            // What changed since the one it was given, when that is kept.
+            let changes = seg_state
+                .guide_digest
+                .as_deref()
+                .and_then(|given| {
+                    workdir::given_guide(&self.data_dir, row.id)
+                        .filter(|old| text_digest(old) == given)
+                })
+                .zip(guide_text.as_deref())
+                .and_then(|(old, new)| cards::guide_changes(&old, new));
+            cards_text.push(cards::guide_update(changes.as_deref()));
         }
         // The team changed since this session was last given it: the list
         // anew, whole. (A handoff and a state card carry it.)
@@ -3690,6 +3743,31 @@ impl PersonalAgentEngine {
                 }
             }
         }
+        // And those of the owner's words other assistants hand on — each
+        // once, within a budget: one turn too big to send would be tried
+        // again as big, and everything waiting with it.
+        let mut budget = super::handoff::budget_after(&blocks).await;
+        let mut left_out = 0;
+        for m in &messages {
+            if let Some((_, more)) = self.message_handoff(m).await {
+                left_out += super::handoff::read_along(&mut blocks, more, &mut budget).await;
+            }
+        }
+        // A result no check judges comes with what its work was asked, as
+        // of the version it was made on.
+        for e in &events {
+            if let Some(more) = self.unchecked_result_bundle(e).await {
+                left_out += super::handoff::read_along(&mut blocks, more, &mut budget).await;
+            }
+        }
+        if left_out > 0 {
+            blocks.push(PromptInputBlock::Text {
+                text: format!(
+                    "({left_out} attachment(s) of the inputs above are not here: too large to \
+                     take along this turn, or their files are gone.)"
+                ),
+            });
+        }
 
         let reading = self
             .context_reading(&session.conn_id, session.segment.conversation_id)
@@ -3951,6 +4029,13 @@ impl PersonalAgentEngine {
         let _ = svc::set_segment_persona_digest(&self.db.conn, session.segment.id, Some(digest)).await;
         if owner_given {
             self.update_segment_state(session.segment.id, |s| s.owner_digest = owner_digest.clone())
+                .await;
+        }
+        if guide_given || guide_told {
+            if let Some(text) = guide_text.as_deref() {
+                workdir::keep_given_guide(&self.data_dir, row.id, text);
+            }
+            self.update_segment_state(session.segment.id, |s| s.guide_digest = guide_digest.clone())
                 .await;
         }
         if prefs_handed {
@@ -6631,15 +6716,15 @@ fn owner_notes(
             let summary = a["summary"].as_str().unwrap_or_default().replace('<', "‹");
             notes.push(if linked.contains(&(id, row_id)) {
                 format!(
-                    "<codeg-answer matter=\"{id}\" linked=\"yes\">Question #{id}: {summary} \
-                     When your turn ends normally and #{id} still waits on you with this answer, \
-                     codeg closes it; if you or the owner change #{id} before then, it stays as \
+                    "<codeg-answer matter=\"i{id}\" linked=\"yes\">Question i{id}: {summary} \
+                     When your turn ends normally and i{id} still waits on you with this answer, \
+                     codeg closes it; if you or the owner change i{id} before then, it stays as \
                      it is when your turn ends.</codeg-answer>"
                 )
             } else {
                 format!(
-                    "<codeg-answer matter=\"{id}\" linked=\"no\">Question #{id}: {summary} \
-                     It changed after the owner answered: codeg leaves #{id} as it is when your \
+                    "<codeg-answer matter=\"i{id}\" linked=\"no\">Question i{id}: {summary} \
+                     It changed after the owner answered: codeg leaves i{id} as it is when your \
                      turn ends.</codeg-answer>"
                 )
             });

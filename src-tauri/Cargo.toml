@@ -1,6 +1,6 @@
 [package]
 name = "codeg"
-version = "0.50.2"
+version = "0.51.0"
 description = "Agent Code Generation App"
 authors = ["feitao"]
 edition = "2021"
@@ -51,6 +51,11 @@ tauri-runtime = [
     "dep:webkit2gtk",
     "dep:gtk",
     "dep:javascriptcore-rs",
+    # Windows only, likewise: every app window listens for its WebView2
+    # renderer dying (`commands::windows::renderer_recovery`), which needs the
+    # webview's own COM interfaces.
+    "dep:webview2-com",
+    "dep:windows",
 ]
 # Exposes test scaffolding (`AppState::new_for_test`, `EventEmitter::test_web_only`,
 # `ConnectionManager::insert_test_connection`, parser `with_base_dir`, the

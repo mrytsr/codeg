@@ -10983,7 +10983,7 @@
         },
         "rule_repeat": {
           "title": "重複的請求",
-          "hint": "30 天內相近的請求到第幾次時，提議做成例程。",
+          "hint": "30 天內相近的請求出現在幾個不同的日子時，提議做成例程。",
           "on": "開",
           "off": "關"
         },
@@ -11030,8 +11030,8 @@
           "hint": "事項太久沒動：多少天後出卡"
         },
         "rule_repeat_count": {
-          "title": "重複的請求：第幾次時提議",
-          "hint": "重複的請求：第幾次時提議"
+          "title": "重複的請求：出現在幾天時提議",
+          "hint": "重複的請求：出現在幾天時提議"
         },
         "brief": {
           "title": "晨報",
@@ -11473,7 +11473,11 @@
       "more": "還有 {count} 項",
       "doneWhen": "驗收標準",
       "check": "驗收檢查",
-      "checkRound": "驗收檢查 · 第 {round} 輪"
+      "checkRound": "驗收檢查 · 第 {round} 輪",
+      "ownerWords": "主人原話",
+      "notes": "補充說明",
+      "handoffPending": "需求已更新 · 待送達",
+      "staleResult": "按舊需求完成"
     },
     "event": {
       "acceptanceEvidence": "驗收依據",
@@ -11482,8 +11486,9 @@
       "more": "展開",
       "less": "收合",
       "source": "來源",
-      "showText": "展開原文",
-      "hideText": "收起原文",
+      "report": "工作匯報",
+      "ignored": "已忽略",
+      "showActions": "顯示操作",
       "fold": "收合",
       "makeRoutine": "設成例程…",
       "note": {
@@ -11811,7 +11816,7 @@
         "suggested": "建議：新增一個助手",
         "dismissed": "沒建立",
         "undone": "已復原",
-        "open": "開啟",
+        "open": "開啟它的對話",
         "undoOne": "復原",
         "undoneOne": "已復原",
         "quote": "你說：「{quote}」",
@@ -11889,16 +11894,16 @@
       "compact": "正在整理上下文",
       "dispatch": "正在交給 {target}",
       "dispatchSome": "正在派工",
-      "followup": "正在跟進 #{id}",
+      "followup": "正在跟進 {work}",
       "followupSome": "正在跟進",
-      "stop": "停掉 #{id}",
+      "stop": "停掉 {work}",
       "stopSome": "停掉工作",
       "message": "正在問 {target}",
       "messageSome": "正在問其他助手",
       "awaitingReply": "等 {name} 回覆",
       "needsAnswer": "需要你回答",
       "needsApproval": "需要你核准",
-      "workPrefix": "#{id} {title}：{activity}",
+      "workPrefix": "{work}：{activity}",
       "notes": "壓縮前記要點"
     },
     "did": {
@@ -11922,12 +11927,12 @@
       "searchSome": "搜尋了一下",
       "commit": "提交了：{target}",
       "commitPlain": "提交了",
-      "dispatch": "交給了 {target}：#{id}",
-      "dispatchPlain": "派出了 #{id}",
+      "dispatch": "交給了 {target}：{work}",
+      "dispatchPlain": "派出了 {work}",
       "dispatchSome": "派出了工作",
-      "followup": "跟進了 #{id}",
+      "followup": "跟進了 {work}",
       "followupSome": "跟進了",
-      "stop": "停掉了 #{id}",
+      "stop": "停掉了 {work}",
       "stopSome": "停掉了工作",
       "message": "已傳訊息給 {target}",
       "messageSome": "傳了訊息",
@@ -12042,7 +12047,7 @@
       "diff": "<add>+{added}</add> <del>−{removed}</del>，{files} 個檔案",
       "diffOnly": "<add>+{added}</add> <del>−{removed}</del>",
       "viewPr": "檢視 PR",
-      "openSession": "開啟會話",
+      "openSession": "查看執行會話",
       "stop": "停止",
       "prOpened": "已提 PR",
       "prNotTracked": "codeg 沒在看護它",
@@ -12086,7 +12091,7 @@
       },
       "suggestion": "{name} 傾向於：{suggestion}",
       "reason": "依據：{reason}",
-      "openSession": "開啟工作階段",
+      "openSession": "查看執行會話",
       "answer": {
         "skipped": "略過",
         "empty": "沒有回答",
@@ -12527,7 +12532,7 @@
       "revise": "依卡上的意見退回",
       "accept": "算通過",
       "recheck": "重新檢查",
-      "openTask": "打開任務",
+      "openTask": "查看執行會話",
       "accepted": "已通過",
       "revised": "已退回修改",
       "void": "檢查期間工作樹被改動，這一輪作廢",
@@ -12542,7 +12547,10 @@
       "historyAccepted": "第 {round} 輪：通過",
       "historyAsked": "第 {round} 輪：問你",
       "historyChanged": "第 {round} 輪：通過後工作樹變了",
-      "historyOpen": "第 {round} 輪：進行中"
+      "historyOpen": "第 {round} 輪：進行中",
+      "acceptedUnverified": "未驗證即接受",
+      "staleHandoff": "已失效：需求已更新",
+      "recheckPending": "主人的更新正在送達，送達後會自動重新檢查。"
     },
     "forge": {
       "heading": {
@@ -12588,6 +12596,7 @@
         "draft": "還是草稿",
         "after_acceptance": "PR 有驗收之後的新提交",
         "not_accepted": "驗收還沒有通過",
+        "requirement_updated": "驗收通過後需求又更新了",
         "not_delivered": "驗收通過的版本不是 codeg 交付到這個 PR 的",
         "checks_unreadable": "codeg 讀不到它的檢查",
         "checks_partial": "有些檢查讀不到",
@@ -12603,7 +12612,10 @@
       "look": "查看",
       "again": "再做一次",
       "letBe": "不用了",
-      "open": "打開"
+      "open": "在 {site} 上查看",
+      "ignored": "已忽略",
+      "showActions": "展開按鈕",
+      "hideActions": "收起按鈕"
     },
     "pr": {
       "event": {
@@ -12828,7 +12840,7 @@
           "run_now": "立即跑",
           "edit": "修改"
         },
-        "repeatBody": "30 天裡你第 {count} 次讓它做這類事。",
+        "repeatBody": "30 天裡你有 {count} 天都讓它做過這類事。",
         "pausedWorkAgent": "它做事用的智能體用不了：沒裝，或者被停用了。",
         "pausedFailures": "連續失敗了 3 次。",
         "trial": "已開始試跑。",
@@ -12843,7 +12855,8 @@
         "open": "打開例程",
         "confirm": "待確認的例程",
         "confirmChange": "待確認的例程改動",
-        "setWorkAgent": "去選做事用的智能體"
+        "setWorkAgent": "去選做事用的智能體",
+        "pausedUpgrade": "升級時暫停：助手的資料已清空，確認還需要後點恢復。"
       },
       "more": "更多操作"
     },
@@ -12943,7 +12956,7 @@
           "hours": "小時",
           "minutes": "分鐘",
           "days": "天",
-          "times": "次"
+          "requestDays": "天"
         },
         "failed": {
           "title": "失敗沒人管",
@@ -12975,7 +12988,7 @@
         },
         "repeat": {
           "title": "重複的請求",
-          "hint": "30 天內相近的請求到第幾次時，提議做成例程。"
+          "hint": "30 天內相近的請求出現在幾個不同的日子時，提議做成例程。"
         },
         "suggest": {
           "title": "助手的建議",

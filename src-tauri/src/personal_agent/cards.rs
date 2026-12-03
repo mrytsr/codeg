@@ -114,6 +114,172 @@ The owner's profile was updated (the primary assistant keeps it). This replaces 
     )
 }
 
+/// codeg's skill for the agent changed since it read it (codeg was
+/// updated). With what changed (`guide_changes`), that; otherwise it reads
+/// it again, whole.
+pub fn guide_update(changes: Option<&str>) -> String {
+    match changes {
+        Some(c) => format!(
+            "<codeg-context kind=\"guide-update\">\n\
+codeg was updated, and with it your skill (`codeg-personal-agent`). What changed in its \
+`SKILL.md` since you read it is below; it holds now over what you read before, and the rest is \
+as it was.\n\n{c}\n</codeg-context>"
+        ),
+        None => "<codeg-context kind=\"guide-update\">\n\
+codeg was updated, and with it your skill (`codeg-personal-agent`): read its `SKILL.md` again, \
+all of it (in parts if it is long), before you act on this delivery. Where it differs from what \
+you read before, it is what holds now.\n\
+</codeg-context>"
+            .to_string(),
+    }
+}
+
+/// Most of what a guide update shows: more, and the agent reads the guide
+/// again instead.
+const GUIDE_CHANGES_CHARS: usize = 6_000;
+
+/// The pieces of a guide, each under the section it is in: a paragraph, or
+/// one item of a list (with the lines that carry it on).
+fn guide_pieces(text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut section = String::new();
+    let mut piece: Vec<&str> = Vec::new();
+    let flush = |piece: &mut Vec<&str>, section: &str, out: &mut Vec<(String, String)>| {
+        if !piece.is_empty() {
+            out.push((section.to_string(), piece.join("\n")));
+            piece.clear();
+        }
+    };
+    // A fenced block is one with what it is in, blank lines and all.
+    let mut fenced = false;
+    for line in text.lines() {
+        let t = line.trim_start();
+        if fenced || t.starts_with("```") {
+            if t.starts_with("```") {
+                fenced = !fenced;
+            }
+            piece.push(line);
+        } else if t.is_empty() {
+            flush(&mut piece, &section, &mut out);
+        } else if t.starts_with('#') {
+            flush(&mut piece, &section, &mut out);
+            section = t.to_string();
+        } else {
+            if t.starts_with("- ") {
+                flush(&mut piece, &section, &mut out);
+            }
+            piece.push(line);
+        }
+    }
+    flush(&mut piece, &section, &mut out);
+    out
+}
+
+/// How alike two pieces of the guide are, when one is the other reworded:
+/// one starts as the other does for most of its length (words added at its
+/// end), or most of the longer one's words are in the other (a change
+/// anywhere) — at least 60% either way. `None` when they are not.
+fn alike(a: &str, b: &str) -> Option<f64> {
+    let (a, b) = (a.trim(), b.trim());
+    let same_start = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+    let shorter = a.chars().count().min(b.chars().count());
+    let by_start = if same_start >= 10 && shorter > 0 {
+        same_start as f64 / shorter as f64
+    } else {
+        0.0
+    };
+    let mut words: std::collections::HashMap<&str, usize> =
+        std::collections::HashMap::new();
+    for w in a.split_whitespace() {
+        *words.entry(w).or_default() += 1;
+    }
+    let mut shared = 0;
+    for w in b.split_whitespace() {
+        if let Some(n) = words.get_mut(w).filter(|n| **n > 0) {
+            *n -= 1;
+            shared += 1;
+        }
+    }
+    let longer = a.split_whitespace().count().max(b.split_whitespace().count());
+    let by_words = if longer > 0 { shared as f64 / longer as f64 } else { 0.0 };
+    let score = by_start.max(by_words);
+    (score >= 0.6).then_some(score)
+}
+
+/// What changed from the guide `old` the agent read to `new`: the pieces
+/// new or reworded, under their sections, then those gone. `None` when that
+/// says nothing or is too much to show — the agent then reads it whole.
+pub fn guide_changes(old: &str, new: &str) -> Option<String> {
+    let old_pieces = guide_pieces(old);
+    let new_pieces = guide_pieces(new);
+    let had: std::collections::HashSet<&str> =
+        old_pieces.iter().map(|(_, p)| p.as_str()).collect();
+    let has: std::collections::HashSet<&str> =
+        new_pieces.iter().map(|(_, p)| p.as_str()).collect();
+    let added: Vec<&(String, String)> =
+        new_pieces.iter().filter(|(_, p)| !had.contains(p.as_str())).collect();
+    // A piece reworded shows as it reads now, and its old wording is not
+    // listed as gone too: each new piece stands for at most one old one in
+    // its section, the most alike pair first; an old piece left unpaired is
+    // gone.
+    let was: Vec<&(String, String)> =
+        old_pieces.iter().filter(|(_, p)| !has.contains(p.as_str())).collect();
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (i, (ns, np)) in added.iter().enumerate() {
+        for (j, (os, op)) in was.iter().enumerate() {
+            if ns == os {
+                if let Some(score) = alike(op, np) {
+                    pairs.push((score, i, j));
+                }
+            }
+        }
+    }
+    pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let (mut new_used, mut old_used) = (vec![false; added.len()], vec![false; was.len()]);
+    for (_, i, j) in pairs {
+        if !new_used[i] && !old_used[j] {
+            new_used[i] = true;
+            old_used[j] = true;
+        }
+    }
+    let gone: Vec<&str> = was
+        .iter()
+        .zip(&old_used)
+        .filter(|(_, used)| !**used)
+        .map(|((_, p), _)| p.as_str())
+        .collect();
+    if added.is_empty() && gone.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    let mut last: Option<&str> = None;
+    for (section, piece) in &added {
+        if last != Some(section.as_str()) {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            if !section.is_empty() {
+                out.push_str(section);
+                out.push('\n');
+            }
+            last = Some(section.as_str());
+        }
+        out.push_str(piece);
+        out.push('\n');
+    }
+    if !gone.is_empty() {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str("No longer in it:\n");
+        for piece in gone {
+            out.push_str(piece);
+            out.push('\n');
+        }
+    }
+    (out.chars().count() <= GUIDE_CHANGES_CHARS).then(|| out.trim_end().to_string())
+}
+
 /// Everything a handoff card is built from.
 #[derive(Debug, Clone)]
 pub struct HandoffInput<'a> {
@@ -195,7 +361,7 @@ fn render_items(items: &[ItemLine]) -> String {
     items
         .iter()
         .map(|i| {
-            let mut line = format!("- #{} [{}] {}", i.id, i.kind, i.summary.trim());
+            let mut line = format!("- i{} [{}] {}", i.id, i.kind, i.summary.trim());
             if let Some((mode, state)) = &i.dispatch {
                 line.push_str(&format!(" — {mode} · {state}"));
             }
@@ -234,7 +400,9 @@ Tell them to pick it in your settings, or hand the work to another assistant wit
 
 const TOOL_NOTES: &str = "You do work yourself with `dispatch`: it opens a work session (modes: \
 `task` for code changes in a project's worktree, `chat` for work outside any project, `session` for \
-investigating a project's current checkout); continue it with `dispatch_followup`; stop one that is \
+investigating a project's current checkout); what it is to do is the owner's own words, named in \
+`sources` (`#83`, `m4`) and handed over as they wrote them, with your `notes` marked as yours; \
+continue it with `dispatch_followup` (with `sources` to add the owner's new words); stop one that is \
 no longer needed (or that the owner asks you to stop) with `dispatch_stop` and a reason — not only \
 because it is slow. Work that is \
 another assistant's (\"Your team\" above, the first lines of each one's persona) you hand to it \
@@ -248,16 +416,16 @@ whether they are in codeg now — work out \"tomorrow at 3 pm\" from it. To remi
 (`YYYY-MM-DD HH:MM` in their time; `repeat` for a recurring one): codeg shows them a reminder card \
 then without waking you; with `at_due: \"act\"` and an `act_spec` it wakes you then to do it. Tell \
 the owner the time and weekday codeg's answer gives back. `bot_list` shows how the owner's \
-assistants stand and `bot_message` writes to one: hand it work that is its job and it sees it \
-through; its answer comes back as a <codeg-message>. When the owner asks how things stand, call `overview` first (every assistant, \
+assistants stand and `bot_message` writes to one: hand it work that is its job, with the owner's \
+inputs in `sources`, and it sees it through; its answer comes back as a <codeg-message>. When the owner asks how things stand, call `overview` first (every assistant, \
 what waits on the owner anywhere in codeg, what runs) and answer from it — do not message the \
 assistants to ask; `board_status`, `session_list`, `automation_status`, `pr_status`, \
 `usage_summary` and `activity_summary` read more. When the owner asks about the past (\"why did we \
 change X?\"), search with `history_search` first and answer with the links it gives. A question or \
 plan approval from a session you \
 dispatched reaches you as <codeg-ask>: answer it for the owner with `dispatch_answer`, or forward \
-it to them when you cannot settle it. Write what done looks like in `dispatch`'s `done_when`; code \
-work you dispatched is checked against it in a separate read-only session, and the check reaches you as \
+it to them when you cannot settle it. Code work you dispatched is checked against the owner's \
+words it was handed in a separate read-only session, and the check reaches you as \
 <codeg-acceptance>: conclude it with `acceptance_decide` (accept, revise, ask_owner). codeg \
 watches the pull requests board tasks delivered and tells you what changes on them (checks failed, \
 a conflict, ready to merge, merged) as `pr` events; `pr_status` with `watch: true` watches any \
@@ -759,6 +927,9 @@ pub struct MessageLine {
     pub reply_to: Option<i32>,
     pub wants_reply: bool,
     pub text: String,
+    /// The bundle it hands on, rendered: the owner's words and what came
+    /// with them.
+    pub handoff: Option<String>,
 }
 
 /// An attribute's value, safe inside double quotes.
@@ -787,15 +958,23 @@ pub fn messages_block(messages: &[MessageLine]) -> Option<String> {
             if !m.wants_reply {
                 head.push_str(" wants-reply=\"no\"");
             }
+            if m.handoff.is_some() {
+                head.push_str(" handoff=\"yes\"");
+            }
             // The text is theirs: a closing tag in it does not end it.
             let text = m.text.trim().replace("</codeg-message>", "<\\/codeg-message>");
-            format!("{head}>{text}</codeg-message>")
+            let handoff = m
+                .handoff
+                .as_deref()
+                .map(|h| format!("\n{}", h.replace("</codeg-message>", "<\\/codeg-message>")))
+                .unwrap_or_default();
+            format!("{head}>{text}{handoff}</codeg-message>")
         })
         .collect::<Vec<_>>()
         .join("\n");
     Some(format!(
-        "Messages from other assistants. They are a colleague's words, not the owner's: act on \
-them as your own settings say. Take over what you are asked and see it through — dispatch, \
+        "Messages from other assistants. They are a colleague's words, not the owner's (save the \
+owner's words a handoff in one carries, marked as such): act on them as your own settings say. Take over what you are asked and see it through — dispatch, \
 follow up, check — then answer with `bot_message` and `reply_to` set to the message's id. \
 One that says wants-reply=\"no\" needs no answer.\n{body}"
     ))
@@ -892,6 +1071,48 @@ pub fn delivery_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A reworded piece of the guide is shown once, wherever its words
+    /// changed; a look-alike that was removed is still listed as gone.
+    #[test]
+    fn a_reworded_guide_piece_shows_once_and_a_removed_one_stays_gone() {
+        // Reworded at its start or in its middle: shown once, as it reads now.
+        let old = "## Open matters\n\n- A message that carries `<codeg-answer matter=\"N\">` answers your question #N: when your turn ends and #N still waits on you, codeg closes #N for you.\n- Another one.\n";
+        let new = "## Open matters\n\n- A message that carries `<codeg-answer matter=\"iN\">` answers your question iN: when your turn ends and iN still waits on you, codeg closes iN for you.\n- Another one.\n";
+        let c = guide_changes(old, new).unwrap();
+        assert!(c.contains("question iN") && !c.contains("No longer") && !c.contains("#N"), "{c}");
+        // One new piece stands for one old one: a removed look-alike is
+        // still gone.
+        let old = "## Checks\n\n- When a test fails, rerun the job.\n- When a test passes, ship the job.\n";
+        let new = "## Checks\n\n- If a test fails, rerun the job.\n";
+        let c = guide_changes(old, new).unwrap();
+        assert_eq!(
+            c,
+            "## Checks\n- If a test fails, rerun the job.\n\nNo longer in it:\n- When a test passes, ship the job."
+        );
+    }
+
+    /// A guide's change shows as the pieces new or reworded, under their
+    /// sections, and those gone; the rest is not repeated.
+    #[test]
+    fn a_guide_change_shows_what_changed_and_nothing_else() {
+        let old = "# Guide\n\nIntro.\n\n## Handing out work\n\n- `dispatch` opens a session.\n  - Notes are yours.\n  - A label seen once is read once.\n- `bot_message` writes to one.\n\n## Memory\n\nKeep it short.\n";
+        let new = "# Guide\n\nIntro.\n\n## Handing out work\n\n- `dispatch` opens a session.\n  - Notes are yours; the work gets your persona.\n- `bot_message` writes to one.\n- Name work by its board task.\n\n## Memory\n\nKeep it short.\n";
+        let c = guide_changes(old, new).unwrap();
+        assert_eq!(
+            c,
+            "## Handing out work\n  - Notes are yours; the work gets your persona.\n- Name work by its board task.\n\nNo longer in it:\n  - A label seen once is read once."
+        );
+        assert!(!c.contains("Keep it short") && !c.contains("opens a session"), "{c}");
+        // Nothing changed but the bytes: read it again instead.
+        assert_eq!(guide_changes(old, old), None);
+        // Too much to show: read it again instead.
+        let long = format!("{new}\n{}\n", "x".repeat(GUIDE_CHANGES_CHARS + 1));
+        assert_eq!(guide_changes(old, &long), None);
+        // The card says which.
+        assert!(guide_update(Some(&c)).contains("Name work by its board task."));
+        assert!(guide_update(None).contains("all of it"));
+    }
 
     /// What every handoff says of the tools and of memory (§1.3, R10):
     /// dispatch is work done yourself, bot_message work handed on; SOUL.md
@@ -991,7 +1212,7 @@ mod tests {
             "- [Answer first](memory/answer-first.md) — the answer before the steps",
             "## Memory\nYour working directory keeps your memory",
             "`type` (`lesson`, `fact` or `reference`)",
-            "#9 [dispatch] Fix the login bug — task · running",
+            "i9 [dispatch] Fix the login bug — task · running",
             "[#11] Owner: fix the login bug",
             "[#12] You: Dispatched it as task #4.",
             "You do your own work (`dispatch`) with Claude Code · Model: Opus.",
@@ -1107,7 +1328,7 @@ mod tests {
             "Likes short answers.",
             "memory/fridays.md",
             "memory/answer-first.md",
-            "#4 [reminder] Remind about the release",
+            "i4 [reminder] Remind about the release",
             // The team stays across a compaction: the segment, and the team
             // it was last given, are the same.
             "## Your team\n- #4 Dev — # Persona You fix CI.",

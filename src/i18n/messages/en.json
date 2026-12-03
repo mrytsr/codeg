@@ -10982,7 +10982,7 @@
         },
         "rule_repeat": {
           "title": "A request you keep making",
-          "hint": "At this many alike requests in 30 days, offers to make it a routine.",
+          "hint": "When something alike is asked for on this many different days within 30 days, offers to make it a routine.",
           "on": "On",
           "off": "Off"
         },
@@ -11029,8 +11029,8 @@
           "hint": "Days before the quiet-matter card"
         },
         "rule_repeat_count": {
-          "title": "Requests before the routine offer",
-          "hint": "Requests before the routine offer"
+          "title": "Days asked before the routine offer",
+          "hint": "Days asked before the routine offer"
         },
         "brief": {
           "title": "Morning brief",
@@ -11473,7 +11473,11 @@
       "more": "{count, plural, one {# more} other {# more}}",
       "doneWhen": "Done when",
       "check": "Acceptance check",
-      "checkRound": "Acceptance check · round {round}"
+      "checkRound": "Acceptance check · round {round}",
+      "ownerWords": "The owner's words",
+      "notes": "Notes",
+      "handoffPending": "Requirement updated · on its way",
+      "staleResult": "Finished on an earlier version of the requirement"
     },
     "event": {
       "acceptanceEvidence": "Acceptance evidence",
@@ -11482,8 +11486,9 @@
       "more": "Show all",
       "less": "Show less",
       "source": "Source",
-      "showText": "Show original",
-      "hideText": "Hide original",
+      "report": "Work report",
+      "ignored": "Ignored",
+      "showActions": "Show actions",
       "fold": "Collapse",
       "makeRoutine": "Make it a routine…",
       "note": {
@@ -11811,7 +11816,7 @@
         "suggested": "Suggestion: make a new assistant",
         "dismissed": "Not made",
         "undone": "Undone",
-        "open": "Open",
+        "open": "Open its chat",
         "undoOne": "Undo",
         "undoneOne": "Undone",
         "quote": "You said: “{quote}”",
@@ -11889,16 +11894,16 @@
       "compact": "Tidying up the context",
       "dispatch": "Handing it to {target}",
       "dispatchSome": "Handing it out",
-      "followup": "Following up #{id}",
+      "followup": "Following up {work}",
       "followupSome": "Following up",
-      "stop": "Stopping #{id}",
+      "stop": "Stopping {work}",
       "stopSome": "Stopping work",
       "message": "Asking {target}",
       "messageSome": "Asking another assistant",
       "awaitingReply": "Waiting for {name} to reply",
       "needsAnswer": "Needs your answer",
       "needsApproval": "Needs your approval",
-      "workPrefix": "#{id} {title}: {activity}",
+      "workPrefix": "{work}: {activity}",
       "notes": "Noting today's points before tidying up"
     },
     "did": {
@@ -11922,12 +11927,12 @@
       "searchSome": "Searched",
       "commit": "Committed: {target}",
       "commitPlain": "Committed",
-      "dispatch": "Handed to {target}: #{id}",
-      "dispatchPlain": "Handed out #{id}",
+      "dispatch": "Handed to {target}: {work}",
+      "dispatchPlain": "Handed out {work}",
       "dispatchSome": "Handed it out",
-      "followup": "Followed up #{id}",
+      "followup": "Followed up {work}",
       "followupSome": "Followed up",
-      "stop": "Stopped #{id}",
+      "stop": "Stopped {work}",
       "stopSome": "Stopped work",
       "message": "Sent a message to {target}",
       "messageSome": "Sent a message",
@@ -12042,7 +12047,7 @@
       "diff": "<add>+{added}</add> <del>−{removed}</del>, {files, plural, one {# file} other {# files}}",
       "diffOnly": "<add>+{added}</add> <del>−{removed}</del>",
       "viewPr": "View PR",
-      "openSession": "Open session",
+      "openSession": "View the work session",
       "stop": "Stop",
       "prOpened": "PR opened",
       "prNotTracked": "codeg is not watching it",
@@ -12086,7 +12091,7 @@
       },
       "suggestion": "{name} leans to: {suggestion}",
       "reason": "Why: {reason}",
-      "openSession": "Open session",
+      "openSession": "View the work session",
       "answer": {
         "skipped": "skipped",
         "empty": "no answer",
@@ -12527,7 +12532,7 @@
       "revise": "Send it back as written",
       "accept": "Accept it",
       "recheck": "Check again",
-      "openTask": "Open task",
+      "openTask": "View the work session",
       "accepted": "Accepted",
       "revised": "Sent back to be changed",
       "void": "The worktree changed while it was checked — this round is void",
@@ -12542,7 +12547,10 @@
       "historyAccepted": "Round {round}: accepted",
       "historyAsked": "Round {round}: put to you",
       "historyChanged": "Round {round}: accepted, then the worktree changed",
-      "historyOpen": "Round {round}: open"
+      "historyOpen": "Round {round}: open",
+      "acceptedUnverified": "Accepted unverified",
+      "staleHandoff": "No longer applies — the requirement was updated",
+      "recheckPending": "The owner's update is on its way to the work; it is checked again by itself once the work has it."
     },
     "forge": {
       "heading": {
@@ -12588,6 +12596,7 @@
         "draft": "It is a draft",
         "after_acceptance": "The PR has commits after its acceptance",
         "not_accepted": "Its acceptance has not passed",
+        "requirement_updated": "The requirement was updated after its acceptance",
         "not_delivered": "The version its acceptance passed wasn't delivered to this PR by codeg",
         "checks_unreadable": "codeg can't read its checks",
         "checks_partial": "Some of its checks couldn't be read",
@@ -12603,7 +12612,10 @@
       "look": "Look",
       "again": "Do it again",
       "letBe": "Let it be",
-      "open": "Open"
+      "open": "View on {site}",
+      "ignored": "Ignored",
+      "showActions": "Show its buttons",
+      "hideActions": "Hide its buttons"
     },
     "pr": {
       "event": {
@@ -12828,7 +12840,7 @@
           "run_now": "run it now",
           "edit": "change it"
         },
-        "repeatBody": "You asked for something like this {count} times in 30 days.",
+        "repeatBody": "You asked for something like this on {count} different days in 30 days.",
         "pausedWorkAgent": "The agent its work runs on can't be used: it's not installed, or turned off.",
         "pausedFailures": "It failed three times in a row.",
         "trial": "Its trial run has started.",
@@ -12843,7 +12855,8 @@
         "open": "Open routines",
         "confirm": "Routine to confirm",
         "confirmChange": "Routine change to confirm",
-        "setWorkAgent": "Pick the agent for its work"
+        "setWorkAgent": "Pick the agent for its work",
+        "pausedUpgrade": "Paused on upgrade: the assistant's data was cleared. Resume it if it is still wanted."
       },
       "more": "More actions"
     },
@@ -12943,7 +12956,7 @@
           "hours": "hours",
           "minutes": "min",
           "days": "days",
-          "times": "requests"
+          "requestDays": "days"
         },
         "failed": {
           "title": "Work failed with nobody on it",
@@ -12975,7 +12988,7 @@
         },
         "repeat": {
           "title": "A request you keep making",
-          "hint": "At this many alike requests in 30 days, offers to make it a routine."
+          "hint": "When something alike is asked for on this many different days within 30 days, offers to make it a routine."
         },
         "suggest": {
           "title": "The assistants' own suggestions",

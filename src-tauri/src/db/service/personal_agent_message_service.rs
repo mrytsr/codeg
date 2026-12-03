@@ -116,6 +116,8 @@ pub struct NewMessage {
     /// restart settles the card as the entry stands.
     pub ledger_notice: Option<i32>,
     pub ledger_payload: Option<serde_json::Value>,
+    /// What it hands on: its bundle, written with it.
+    pub bundle: Vec<crate::db::service::personal_agent_handoff_service::NewSource>,
 }
 
 /// What sending a message wrote.
@@ -172,9 +174,21 @@ pub async fn send_message(
         for_input: Set(new.for_input.clone()),
         created_at: Set(now),
         updated_at: Set(now),
+        has_bundle: Set(!new.bundle.is_empty()),
     }
     .insert(&txn)
     .await?;
+    if !new.bundle.is_empty() {
+        crate::db::service::personal_agent_handoff_service::create_bundle(
+            &txn,
+            (
+                crate::db::entities::personal_agent_handoff_source::HolderKind::Message,
+                inserted.id,
+            ),
+            &new.bundle,
+        )
+        .await?;
+    }
     if let Some(slot) = new.ledger.as_ref() {
         let entry = action::ActiveModel {
             id: NotSet,
@@ -627,6 +641,50 @@ pub async fn live_messages_from(
         .order_by_asc(message::Column::Id)
         .all(conn)
         .await?)
+}
+
+/// Messages `bot` still waits for an answer to, oldest first: live, wanting
+/// one, and the waiting matter on its line not settled. A message stays
+/// live while its receiver still owes it (an answer may come after the
+/// owner stopped waiting, or after the assistant closed its matter); the
+/// sender waits only as long as its matter does.
+pub async fn awaited_messages_from(
+    conn: &DatabaseConnection,
+    bot: i32,
+) -> Result<Vec<message::Model>, DbError> {
+    let live: Vec<message::Model> = live_messages_from(conn, bot)
+        .await?
+        .into_iter()
+        .filter(|m| m.wants_reply)
+        .collect();
+    if live.is_empty() {
+        return Ok(live);
+    }
+    let waiting_lines: Vec<i32> = item::Entity::find()
+        .filter(item::Column::BotId.eq(bot))
+        .filter(item::Column::Kind.eq(ItemKind::Message))
+        .filter(item::Column::Status.is_in([ItemStatus::Open, ItemStatus::Waiting]))
+        .all(conn)
+        .await?
+        .into_iter()
+        .filter_map(|i| i.origin_timeline_id)
+        .collect();
+    if waiting_lines.is_empty() {
+        return Ok(Vec::new());
+    }
+    let waited: std::collections::HashSet<String> = timeline::Entity::find()
+        .filter(timeline::Column::BotId.eq(bot))
+        .filter(timeline::Column::Kind.eq(TimelineKind::Exchange))
+        .filter(timeline::Column::Id.is_in(waiting_lines))
+        .all(conn)
+        .await?
+        .into_iter()
+        .filter_map(|l| l.ref_id)
+        .collect();
+    Ok(live
+        .into_iter()
+        .filter(|m| waited.contains(&format!("m{}", m.id)))
+        .collect())
 }
 
 /// Messages `bot` sent for input `for_input`.

@@ -65,7 +65,7 @@ use crate::acp::types::{
     PromptInputBlock, RemoteControlInfo, SessionConfigBooleanInfo, SessionConfigKindInfo,
     SessionConfigOptionInfo, SessionConfigSelectGroupInfo, SessionConfigSelectInfo,
     SessionConfigSelectOptionInfo, SessionFailureRecord, SessionModeInfo, SessionModeStateInfo,
-    SessionNotice, ToolApprovalInfo, ToolCallImageInfo, UserMessageBlock,
+    SessionNotice, ToolApprovalInfo, ToolCallImageInfo, TurnCompletionOrigin, UserMessageBlock,
 };
 use crate::logging::throttle::LeadingEdgeThrottle;
 use crate::models::agent::AgentType;
@@ -370,22 +370,38 @@ fn antigravity_launch_args(cmd_args: &mut Vec<String>, runtime_env: &BTreeMap<St
 ///
 /// Gated on the explicit `CURSOR_AUTH_MODE` knob (written by the Cursor panel),
 /// so legacy rows and operator-provided container env are left untouched. In
-/// custom mode the credentials are present and non-empty, so nothing is cleared.
-fn apply_cursor_env_policy(
-    merged: &mut Vec<(String, String)>,
-    runtime_env: &BTreeMap<String, String>,
-) {
-    if runtime_env.get("CURSOR_AUTH_MODE").map(String::as_str) != Some("subscription") {
-        return;
-    }
-    for key in ["CURSOR_API_KEY", "CURSOR_API_BASE_URL"] {
-        let already_set = merged.iter().any(|(k, v)| k == key && !v.trim().is_empty());
+/// custom mode the credentials are present and non-empty, so nothing of them
+/// is cleared.
+///
+/// From 2026.11.30-6facbbb cursor-agent reads its API key from
+/// `GROK_BUILD_API_KEY` ahead of `CURSOR_API_KEY`. codeg never sets it, so in
+/// either mode an inherited one would replace the credential the panel chose
+/// (the login in subscription mode, the saved key in custom mode); it is
+/// cleared too unless the agent's own env sets it.
+fn apply_cursor_env_policy(merged: &mut Vec<(String, String)>, runtime_env: &BTreeMap<String, String>) {
+    let cleared: &[&str] = match runtime_env.get("CURSOR_AUTH_MODE").map(String::as_str) {
+        Some("subscription") => &[
+            "CURSOR_API_KEY",
+            "CURSOR_API_BASE_URL",
+            CURSOR_GROK_API_KEY_ENV,
+        ],
+        Some("custom") => &[CURSOR_GROK_API_KEY_ENV],
+        _ => return,
+    };
+    for &key in cleared {
+        let already_set = merged
+            .iter()
+            .any(|(k, v)| k == key && !v.trim().is_empty());
         if !already_set {
             merged.retain(|(k, _)| k != key);
             merged.push((key.to_string(), String::new()));
         }
     }
 }
+
+/// The API-key variable cursor-agent reads ahead of `CURSOR_API_KEY` (from
+/// 2026.11.30-6facbbb; see [`apply_cursor_env_policy`]).
+pub(crate) const CURSOR_GROK_API_KEY_ENV: &str = "GROK_BUILD_API_KEY";
 
 /// Grok's launch-time credential policy, mirroring [`apply_cursor_env_policy`].
 /// When the user picked the `grok login` subscription (recorded as
@@ -15828,6 +15844,7 @@ async fn run_conversation_loop(
                                 agent_type,
                                 &agent_turn_session_id,
                                 completed.stop_reason,
+                                TurnCompletionOrigin::AgentInitiated,
                                 &mut cb_state,
                             )
                             .await;
@@ -16007,6 +16024,7 @@ async fn run_conversation_loop(
                     agent_type,
                     &agent_turn_session_id,
                     "cancelled",
+                    TurnCompletionOrigin::AgentInitiatedSuperseded,
                     &mut cb_state,
                 )
                 .await
@@ -16115,6 +16133,7 @@ async fn run_conversation_loop(
                             state,
                             emitter,
                             AcpEvent::TurnComplete {
+                                origin: Default::default(),
                                 session_id: sid.0.to_string(),
                                 stop_reason: "rejected".into(),
                                 agent_type: agent_type.to_string(),
@@ -16580,6 +16599,7 @@ async fn run_conversation_loop(
                                         state,
                                         emitter,
                                         AcpEvent::TurnComplete {
+                                            origin: Default::default(),
                                             session_id: sid.0.to_string(),
                                             stop_reason: reason_str.into(),
                                             agent_type: agent_type.to_string(),
@@ -16651,6 +16671,27 @@ async fn run_conversation_loop(
                                     AcpEvent::SessionFailure { record: record.clone() },
                                 )
                                 .await;
+                            }
+                            // Antigravity runs `/compact` without a word on the
+                            // update channel; only its trajectory says the turn
+                            // compacted (see `antigravity_turn_compaction`).
+                            // That card IS the turn's output, so the turn is
+                            // not "empty".
+                            if agent_type == AgentType::Antigravity
+                                && matches!(response.stop_reason, StopReason::EndTurn)
+                                && terminal_failure.is_none()
+                                && !probe.saw_agent_output
+                            {
+                                if let Some(card) = antigravity_turn_compaction(
+                                    state,
+                                    &sid.0,
+                                    turn_started_at_ms,
+                                )
+                                .await
+                                {
+                                    probe.saw_agent_output = true;
+                                    emit_with_state(state, emitter, card).await;
+                                }
                             }
                             let reason = codebuddy_stop_reason(
                                 agent_type,
@@ -16749,6 +16790,7 @@ async fn run_conversation_loop(
                                 state,
                                 emitter,
                                 AcpEvent::TurnComplete {
+                                    origin: Default::default(),
                                     session_id: sid.0.to_string(),
                                     stop_reason: reason_str.into(),
                                     agent_type: agent_type.to_string(),
@@ -17083,6 +17125,7 @@ async fn run_conversation_loop(
                                         emitter,
                                         agent_type,
                                         AcpEvent::TurnComplete {
+                                            origin: Default::default(),
                                             session_id: sid.0.to_string(),
                                             stop_reason: "cancelled".into(),
                                             agent_type: agent_type.to_string(),
@@ -17383,6 +17426,7 @@ async fn run_conversation_loop(
                     agent_type,
                     &agent_turn_session_id,
                     "cancelled",
+                    TurnCompletionOrigin::AgentInitiated,
                     &mut cb_state,
                 )
                 .await;
@@ -17674,7 +17718,7 @@ pub(crate) fn synthesize_edit_input_from_diffs(content: &[ToolCallContent]) -> O
 /// The line placed between two hunks of the same file when their texts are
 /// combined (see [`synthesize_edit_input_from_diffs`]). It is on both sides, so
 /// the line diff treats it as context — an elision mark, not a change.
-const HUNK_SEPARATOR: &str = "⋯";
+pub(crate) const HUNK_SEPARATOR: &str = "⋯";
 
 /// What one ACP `Diff` block says, once codex's AIR `diffPatch` is accounted
 /// for.
@@ -21242,6 +21286,51 @@ async fn antigravity_turn_failure(
         actions: Vec::new(),
         resolved: false,
     })
+}
+
+/// The compaction card for an Antigravity turn that compacted the context.
+///
+/// agy 1.5.20 answers `/compact` with one `usage_update` and `end_turn` —
+/// nothing a user can see — so codeg took the turn for one that "sent only
+/// status updates" and reported it failed, though the conversation WAS
+/// summarized. The `CHECKPOINT` step the compaction stores
+/// (`parsers::antigravity::newest_round_compaction`, on disk before the
+/// response is sent) is shown as the shared compaction card, as a reopened
+/// session shows it.
+async fn antigravity_turn_compaction(
+    state: &Arc<RwLock<SessionState>>,
+    session_id: &str,
+    turn_started_at_ms: u64,
+) -> Option<AcpEvent> {
+    let dir = state.read().await.antigravity_sessions_dir.clone()?;
+    let since = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(
+        i64::try_from(turn_started_at_ms).ok()?,
+    )?;
+    let session = session_id.to_string();
+    let position = tokio::task::spawn_blocking(move || {
+        crate::parsers::antigravity::newest_round_compaction(&dir, &session, since)
+    })
+    .await
+    .ok()??;
+    Some(antigravity_compaction_card(session_id, position))
+}
+
+/// The compaction card [`antigravity_turn_compaction`] emits for the
+/// `CHECKPOINT` step at `position`: the bare versioned marker, since agy
+/// records no token counts on the step.
+fn antigravity_compaction_card(session_id: &str, position: usize) -> AcpEvent {
+    AcpEvent::ToolCall {
+        tool_call_id: format!("antigravity:{session_id}:{position}:compaction"),
+        title: "Context compaction".to_string(),
+        kind: "other".to_string(),
+        status: "completed".to_string(),
+        content: None,
+        raw_input: None,
+        raw_output: None,
+        locations: None,
+        meta: Some(serde_json::json!({ "contextCompaction": { "version": 1 } })),
+        images: None,
+    }
 }
 
 fn response_session_failure(
@@ -26821,6 +26910,7 @@ async fn close_grok_agent_turn(
     agent_type: AgentType,
     session_id: &str,
     stop_reason: &str,
+    origin: TurnCompletionOrigin,
     cb_state: &mut CodeBuddyLiveState,
 ) -> bool {
     let Some(prompt_id) = cb_state.grok_agent_turn.take() else {
@@ -26835,6 +26925,7 @@ async fn close_grok_agent_turn(
         state,
         emitter,
         AcpEvent::TurnComplete {
+            origin,
             session_id: session_id.to_string(),
             stop_reason: stop_reason.to_string(),
             agent_type: agent_type.to_string(),
@@ -29678,6 +29769,7 @@ mod tests {
             &EventEmitter::Noop,
             agent_type,
             AcpEvent::TurnComplete {
+                origin: Default::default(),
                 session_id: "s1".to_string(),
                 stop_reason: "cancelled".to_string(),
                 agent_type: agent_type.to_string(),
@@ -30188,6 +30280,7 @@ mod tests {
             });
             s.clear_context_restart_pending = true;
             s.apply_event(&AcpEvent::TurnComplete {
+                origin: Default::default(),
                 session_id: "s1".into(),
                 stop_reason: "cancelled".into(),
                 agent_type: AgentType::ClaudeCode.to_string(),
@@ -30503,6 +30596,7 @@ mod tests {
             BTreeSet::from(["call_9".to_string(), "call_10".to_string()])
         );
         guard.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "s1".to_string(),
             stop_reason: "end_turn".to_string(),
             agent_type: "minimax_code".to_string(),
@@ -43040,6 +43134,79 @@ mod tests {
     // over stdio by a scripted model (task 443 capture; only the sandbox paths
     // are shortened to `/w`). Each test feeds them, in order, through
     // `emit_conversation_update` on one connection's state.
+
+    /// agy 1.5.20 runs `/compact` with one `usage_update` and `end_turn`; the
+    /// trajectory's `CHECKPOINT` step is what turns that from an "only status
+    /// updates" failure into the compaction card (issue #1382).
+    #[tokio::test]
+    async fn an_antigravity_compact_turn_is_a_compaction_card_not_an_empty_turn() {
+        const SESSION: &str = "7f1c2a10-6a9e-4c1b-9d55-0b9e3f4d2c11";
+        let dir = tempfile::tempdir().unwrap();
+        let state = Arc::new(RwLock::new(SessionState::new(
+            "conn-agy".to_string(),
+            AgentType::Antigravity,
+            None,
+            "win".to_string(),
+            None,
+        )));
+        state.write().await.antigravity_sessions_dir = Some(dir.path().to_path_buf());
+        let started_at_ms = 1_700_000_000_000;
+        // Nothing on disk yet: no card.
+        assert!(antigravity_turn_compaction(&state, SESSION, started_at_ms)
+            .await
+            .is_none());
+
+        crate::parsers::antigravity::write_test_compaction_round(
+            dir.path(),
+            SESSION,
+            1_700_000_000,
+        );
+        let card = antigravity_turn_compaction(&state, SESSION, started_at_ms)
+            .await
+            .expect("the turn compacted");
+        match &card {
+            AcpEvent::ToolCall {
+                tool_call_id,
+                status,
+                meta,
+                ..
+            } => {
+                assert_eq!(tool_call_id, &format!("antigravity:{SESSION}:1:compaction"));
+                assert_eq!(status, "completed");
+                assert_eq!(
+                    meta.as_ref().map(|m| &m["contextCompaction"]),
+                    Some(&serde_json::json!({ "version": 1 }))
+                );
+            }
+            other => panic!("expected a compaction card, got {other:?}"),
+        }
+        // A turn that began after that round is not the one that compacted.
+        assert!(
+            antigravity_turn_compaction(&state, SESSION, started_at_ms + 1_000)
+                .await
+                .is_none()
+        );
+
+        // The turn the card stands for reads as a clean `end_turn`; the same
+        // turn without it was the reported "only status updates" failure.
+        let mut probe = TurnOutputProbe::new(0);
+        probe.note_update(
+            AgentType::Antigravity,
+            &serde_json::from_value::<SessionUpdate>(serde_json::json!({
+                "sessionUpdate": "usage_update", "used": 11030, "size": 1048576
+            }))
+            .unwrap(),
+        );
+        let stderr = StderrTail::new();
+        let (reason, report) = finish_turn_reason(&probe, "end_turn", &stderr, None);
+        assert_eq!(reason, "empty");
+        assert_eq!(report.map(|r| r.cause), Some(EmptyTurnCause::MetadataOnly));
+        probe.saw_agent_output = true;
+        assert_eq!(
+            finish_turn_reason(&probe, "end_turn", &stderr, None).0,
+            "end_turn"
+        );
+    }
 
     /// agy 1.5.20's native tools, as a real `agy acp` run sent them: titled
     /// "Run <name>" with the bare name beside it, a sub-agent's calls on the

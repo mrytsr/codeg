@@ -384,7 +384,17 @@ function ActionCard({
       : null
   const openable = target != null && canOpenWork(target)
   const intent = str(display, "intent")
-  const text = str(display, "prompt") ?? str(display, "message")
+  // A dispatch it would make: what it hands over — the owner's words (or,
+  // with none, what codeg has the work do), then the assistant's notes.
+  const handed = obj(display?.handoff)
+  const handedText =
+    [
+      str(handed, "owner_excerpt") ?? str(handed, "task_excerpt"),
+      str(handed, "notes"),
+    ]
+      .filter((x): x is string => !!x)
+      .join("\n\n") || null
+  const text = str(display, "prompt") ?? str(display, "message") ?? handedText
   // Held for the owner's confirmation by their settings, not suggested.
   const confirm = !uncertain && str(data, "why") === "confirm"
   // Work a restart interrupted, to retry (7.3).
@@ -824,7 +834,11 @@ function StoppedCard({ item }: { item: NoticeItem }) {
           (x): x is Record<string, unknown> =>
             x != null && typeof x === "object"
         )
-        .map((x) => ({ id: num(x, "id") ?? 0, title: str(x, "title") }))
+        .map((x) => ({
+          id: num(x, "id") ?? 0,
+          title: str(x, "title"),
+          task: num(x, "work_task_id"),
+        }))
     : []
   const messages = takenList(data?.messages)
   const handled = takenList(data?.handled)
@@ -853,7 +867,7 @@ function StoppedCard({ item }: { item: NoticeItem }) {
               <li key={w.id} className="flex min-w-0 items-center gap-2.5">
                 <RowIcon icon={ListTodo} className="size-6 rounded-md" />
                 <span className="min-w-0 text-sm leading-5 break-words">
-                  {w.title ?? `#${w.id}`}
+                  {w.task != null ? `#${w.task} ${w.title ?? ""}` : w.title}
                 </span>
               </li>
             ))}

@@ -10983,7 +10983,7 @@
         },
         "rule_repeat": {
           "title": "繰り返しの依頼",
-          "hint": "30 日以内に似た依頼がこの回数になったら、ルーティン化を提案します。",
+          "hint": "30 日以内に似た依頼がこの日数（別々の日）になったら、ルーティン化を提案します。",
           "on": "オン",
           "off": "オフ"
         },
@@ -11030,8 +11030,8 @@
           "hint": "動きのない事項カードまでの日数"
         },
         "rule_repeat_count": {
-          "title": "ルーティン提案までの依頼回数",
-          "hint": "ルーティン提案までの依頼回数"
+          "title": "ルーティン提案までの依頼日数",
+          "hint": "ルーティン提案までの依頼日数"
         },
         "brief": {
           "title": "朝のまとめ",
@@ -11473,7 +11473,11 @@
       "more": "ほか {count} 件",
       "doneWhen": "完了条件",
       "check": "検収の確認",
-      "checkRound": "検収の確認 · {round} 回目"
+      "checkRound": "検収の確認 · {round} 回目",
+      "ownerWords": "オーナーの言葉",
+      "notes": "補足",
+      "handoffPending": "要件が更新されました · 送信待ち",
+      "staleResult": "以前の要件で完了"
     },
     "event": {
       "acceptanceEvidence": "検収の根拠",
@@ -11482,8 +11486,9 @@
       "more": "すべて表示",
       "less": "折りたたむ",
       "source": "元のメッセージ",
-      "showText": "原文を表示",
-      "hideText": "原文を隠す",
+      "report": "作業報告",
+      "ignored": "無視済み",
+      "showActions": "操作を表示",
       "fold": "折りたたむ",
       "makeRoutine": "ルーティンにする…",
       "note": {
@@ -11811,7 +11816,7 @@
         "suggested": "提案：新しいアシスタントを作る",
         "dismissed": "作成しませんでした",
         "undone": "元に戻しました",
-        "open": "開く",
+        "open": "会話を開く",
         "undoOne": "元に戻す",
         "undoneOne": "元に戻しました",
         "quote": "あなたの発言：「{quote}」",
@@ -11889,16 +11894,16 @@
       "compact": "コンテキストを整理中",
       "dispatch": "{target} に依頼中",
       "dispatchSome": "作業を依頼中",
-      "followup": "#{id} をフォローアップ中",
+      "followup": "{work} をフォローアップ中",
       "followupSome": "フォローアップ中",
-      "stop": "#{id} を止めています",
+      "stop": "{work} を止めています",
       "stopSome": "作業を止めています",
       "message": "{target} に質問中",
       "messageSome": "ほかのアシスタントに質問中",
       "awaitingReply": "{name} の返信待ち",
       "needsAnswer": "あなたの回答が必要",
       "needsApproval": "あなたの承認が必要",
-      "workPrefix": "#{id} {title}：{activity}",
+      "workPrefix": "{work}：{activity}",
       "notes": "整理の前に今日の要点をメモ"
     },
     "did": {
@@ -11922,12 +11927,12 @@
       "searchSome": "検索しました",
       "commit": "コミットしました：{target}",
       "commitPlain": "コミットしました",
-      "dispatch": "{target} に依頼しました：#{id}",
-      "dispatchPlain": "#{id} を依頼しました",
+      "dispatch": "{target} に依頼しました：{work}",
+      "dispatchPlain": "{work} を依頼しました",
       "dispatchSome": "作業を依頼しました",
-      "followup": "#{id} をフォローアップしました",
+      "followup": "{work} をフォローアップしました",
       "followupSome": "フォローアップしました",
-      "stop": "#{id} を止めました",
+      "stop": "{work} を止めました",
       "stopSome": "作業を止めました",
       "message": "{target} にメッセージを送りました",
       "messageSome": "メッセージを送りました",
@@ -12042,7 +12047,7 @@
       "diff": "<add>+{added}</add> <del>−{removed}</del>、{files} ファイル",
       "diffOnly": "<add>+{added}</add> <del>−{removed}</del>",
       "viewPr": "PR を表示",
-      "openSession": "会話を開く",
+      "openSession": "作業セッションを見る",
       "stop": "停止",
       "prOpened": "PR 作成済み",
       "prNotTracked": "codeg は見守っていません",
@@ -12086,7 +12091,7 @@
       },
       "suggestion": "{name} の見立て：{suggestion}",
       "reason": "根拠：{reason}",
-      "openSession": "セッションを開く",
+      "openSession": "作業セッションを見る",
       "answer": {
         "skipped": "スキップ",
         "empty": "回答なし",
@@ -12527,7 +12532,7 @@
       "revise": "この内容で差し戻す",
       "accept": "合格にする",
       "recheck": "もう一度確認",
-      "openTask": "タスクを開く",
+      "openTask": "作業セッションを見る",
       "accepted": "合格",
       "revised": "差し戻しました",
       "void": "確認中にワークツリーが変更されたため、この回は無効です",
@@ -12542,7 +12547,10 @@
       "historyAccepted": "{round} 回目：合格",
       "historyAsked": "{round} 回目：あなたに確認",
       "historyChanged": "{round} 回目：合格後にワークツリーが変更",
-      "historyOpen": "{round} 回目：進行中"
+      "historyOpen": "{round} 回目：進行中",
+      "acceptedUnverified": "未検証のまま承認",
+      "staleHandoff": "無効：要件が更新されました",
+      "recheckPending": "オーナーの更新を作業に送信中です。届いたら自動で再チェックします。"
     },
     "forge": {
       "heading": {
@@ -12588,6 +12596,7 @@
         "draft": "ドラフトです",
         "after_acceptance": "PR に受け入れ後のコミットがあります",
         "not_accepted": "受け入れチェックに合格していません",
+        "requirement_updated": "受け入れ後に要件が更新されました",
         "not_delivered": "受け入れ済みのバージョンは codeg がこの PR に渡したものではありません",
         "checks_unreadable": "codeg はチェックを読めません",
         "checks_partial": "一部のチェックを読めませんでした",
@@ -12603,7 +12612,10 @@
       "look": "確認する",
       "again": "もう一度実行",
       "letBe": "そのままにする",
-      "open": "開く"
+      "open": "{site} で見る",
+      "ignored": "無視済み",
+      "showActions": "ボタンを表示",
+      "hideActions": "ボタンを隠す"
     },
     "pr": {
       "event": {
@@ -12828,7 +12840,7 @@
           "run_now": "今すぐ実行",
           "edit": "変更"
         },
-        "repeatBody": "30 日間で {count} 回、似たことを頼んでいます。",
+        "repeatBody": "30 日間で {count} 日、似たことを頼んでいます。",
         "pausedWorkAgent": "作業に使うエージェントが使えません。未インストールか無効になっています。",
         "pausedFailures": "3 回続けて失敗しました。",
         "trial": "試しの実行を始めました。",
@@ -12843,7 +12855,8 @@
         "open": "ルーティンを開く",
         "confirm": "確認待ちのルーチン",
         "confirmChange": "確認待ちのルーチン変更",
-        "setWorkAgent": "作業に使うエージェントを選ぶ"
+        "setWorkAgent": "作業に使うエージェントを選ぶ",
+        "pausedUpgrade": "アップグレード時に一時停止：アシスタントのデータは消去されました。まだ必要なら再開してください。"
       },
       "more": "その他の操作"
     },
@@ -12943,7 +12956,7 @@
           "hours": "時間",
           "minutes": "分",
           "days": "日",
-          "times": "回目"
+          "requestDays": "日"
         },
         "failed": {
           "title": "失敗して誰も対応していない",
@@ -12975,7 +12988,7 @@
         },
         "repeat": {
           "title": "繰り返しの依頼",
-          "hint": "30 日以内に似た依頼がこの回数になったら、ルーティン化を提案します。"
+          "hint": "30 日以内に似た依頼がこの日数（別々の日）になったら、ルーティン化を提案します。"
         },
         "suggest": {
           "title": "アシスタントからの提案",

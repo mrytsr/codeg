@@ -84,7 +84,7 @@ import type { TimelineRow } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useActivity } from "@/stores/personal-agent-activity-store"
 import { usePersonalAgentUi } from "@/stores/personal-agent-ui-store"
-import { ElsewhereImages, EventCard } from "./event-card"
+import { ElsewhereImages, EventCard, WorkCard } from "./event-card"
 import { ExchangeRow } from "./exchange-row"
 import { MirrorCard } from "./mirror-card"
 import { NoticeCard } from "./notice-card"
@@ -568,6 +568,8 @@ function Item({ item }: { item: MessageItem }) {
       return <SaidBubble item={item} />
     case "mirror":
       return <MirrorCard item={item} />
+    case "work":
+      return <WorkCard item={item} />
   }
 }
 
@@ -589,6 +591,17 @@ function PreviewDialog({
         </DialogDescription>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** A result's own words, written for its assistant ("Dispatch d31 … is
+ *  done", "Check of dispatch d31 …"), as the owner reads them: the work,
+ *  not its dispatch's number — the owner knows work by its board task or
+ *  its title. Only the head codeg writes; the title after it is left as
+ *  it was written. */
+export function withoutDispatchIds(text: string): string {
+  return text.replace(/^(Check of )?([Dd])ispatch [d#]\d+\b/, (_, of, d) =>
+    of ? `${of}work` : d === "D" ? "Work" : "work"
   )
 }
 
@@ -621,7 +634,7 @@ function PreviewBody({ rowId }: { rowId: number }) {
                   >
                     {[
                       str(row.data, "title"),
-                      str(row.data, "excerpt") ?? row.body,
+                      str(row.data, "excerpt") ?? withoutDispatchIds(row.body),
                     ]
                       .filter(Boolean)
                       .join("\n\n")}
@@ -685,6 +698,9 @@ const ENTER_SETTLE_MS = 1500
 /** How long after older messages came in the row the reader was looking
  *  at is kept where it was. */
 const KEEP_PLACE_MS = 1000
+/** How soon after the reader opened something in place the list growing is
+ *  that, not something new coming in. */
+const TOGGLE_HOLD_MS = 500
 /** How near the top (px) the reader scrolls before older messages load on
  *  their own: a little before it, so they are mostly in by the time the
  *  reader gets there. */
@@ -777,11 +793,17 @@ export function MessageList({
   // A glide down when the chat view moves (as a conversation's does).
   const motion = useChatMotion()
   // The work queued or running now: its newest pill stays (P6.3 5) — the
-  // items built again only when that set changes, not on every read.
+  // items built again only when that set changes, not on every read. Only
+  // work on the working rung: one the board is merging, or back in review
+  // after a merge that failed, is done — its news the card that moves on.
   const liveKey = useMemo(
     () =>
       [...dispatchById.values()]
-        .filter((d) => d.state === "queued" || d.state === "running")
+        .filter(
+          (d) =>
+            (d.state === "queued" || d.state === "running") &&
+            d.ladder === "working"
+        )
         .map((d) => d.id)
         .sort((a, b) => a - b)
         .join(","),
@@ -820,6 +842,11 @@ export function MessageList({
   // bottom they asked for is under way (see `afterScroll`).
   const userAt = useRef(-Infinity)
   const gliding = useRef(false)
+  // When the reader last opened or closed something in place (a control
+  // with `aria-expanded`): what grows right after is theirs, opened under
+  // where they are reading — the list lets go of its bottom rather than
+  // carry the card they opened up out of their view.
+  const toggledAt = useRef(-Infinity)
   // Older messages, loaded once the reader is near the top (set below):
   // asked on each scroll, as the list changes, and as a jump lets go of
   // the view — one that left it at the very top gets no scroll after.
@@ -972,6 +999,16 @@ export function MessageList({
         })
       )
     const follow = () => {
+      // What the reader opened reaching past the view: theirs to scroll to.
+      // Still within it (a list that fits), the list goes on following.
+      if (
+        atBottom.current &&
+        performance.now() - toggledAt.current < TOGGLE_HOLD_MS &&
+        el.scrollHeight - el.scrollTop - el.clientHeight >= STICK_PX
+      ) {
+        atBottom.current = false
+        setBottomed(false)
+      }
       if (atBottom.current) toEnd(el)
       else {
         keepPlace()
@@ -999,6 +1036,14 @@ export function MessageList({
     for (const type of inputs) {
       frame?.addEventListener(type, input, { passive: true, capture: true })
     }
+    const toggled = (e: Event) => {
+      const at = e.target instanceof Element ? e.target : null
+      // Not a menu's trigger: what it opens floats over the list.
+      if (at?.closest("[aria-expanded]:not([aria-haspopup])")) {
+        toggledAt.current = performance.now()
+      }
+    }
+    content.addEventListener("click", toggled, { capture: true })
     const onScroll = () => {
       const gap = el.scrollHeight - el.scrollTop - el.clientHeight
       const user = performance.now() - userAt.current < USER_SCROLL_MS
@@ -1033,6 +1078,7 @@ export function MessageList({
     return () => {
       ro.disconnect()
       el.removeEventListener("scroll", onScroll)
+      content.removeEventListener("click", toggled, { capture: true })
       for (const type of inputs) {
         frame?.removeEventListener(type, input, { capture: true })
       }
@@ -1144,8 +1190,10 @@ export function MessageList({
     const id = rowIdOf(item)
     return (
       // A part of a turn was there already, in its reply's bubble, when
-      // the line that cut it off came: it does not rise.
+      // the line that cut it off came: it does not rise. Nor news in its
+      // work's card's place: that card, moved on.
       item.kind !== "said" &&
+      !(item.kind === "event" && item.inPlaceOf != null) &&
       enterFrom != null &&
       enterFrom.bot === botId &&
       !enterFrom.keys.has(item.key) &&

@@ -91,7 +91,7 @@ fn kill_tree_pass(pid: u32, signal: &str) -> KillPass {
         signal: signal.to_string(),
         ..Default::default()
     };
-    match kill_tree::blocking::kill_tree_with_config(pid, &config) {
+    match crate::process_tree::blocking::kill_tree_with_config(pid, &config) {
         Ok(outputs) => outputs
             .iter()
             .find_map(|o| match o {
@@ -4038,7 +4038,7 @@ impl ConnectionManager {
                 if pid == 0 {
                     continue;
                 }
-                match kill_tree::blocking::kill_tree(pid) {
+                match crate::process_tree::blocking::kill_tree(pid) {
                     Ok(_) => {
                         tracing::info!(
                             "[ACP] disconnect_all backstop killed process tree pid={pid}"
@@ -6810,7 +6810,7 @@ mod tests {
         }
         // Bail-out path still reaps the tree, so a failing test can't leave a
         // `sleep` behind for 30s.
-        let _ = kill_tree::blocking::kill_tree(child.id());
+        let _ = crate::process_tree::blocking::kill_tree(child.id());
         let _ = child.wait();
         panic!("grandchild never recorded its pid");
     }
@@ -6935,7 +6935,7 @@ mod tests {
             "backstop killed a tree whose pid the driver had already cleared"
         );
 
-        let _ = kill_tree::blocking::kill_tree(child.id());
+        let _ = crate::process_tree::blocking::kill_tree(child.id());
         let _ = child.wait();
     }
 
@@ -7192,7 +7192,7 @@ mod tests {
             signal: "SIGKILL".to_string(),
             ..Default::default()
         };
-        let _ = kill_tree::blocking::kill_tree_with_config(child.id(), &config);
+        let _ = crate::process_tree::blocking::kill_tree_with_config(child.id(), &config);
         let _ = child.wait();
         panic!("grandchild never recorded its pid");
     }
@@ -12061,6 +12061,7 @@ mod tests {
             s.turns_completed
         };
         state.write().await.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "claude_code".into(),

@@ -450,7 +450,11 @@ async fn needs_of(
     {
         needs.push(NeedsYou {
             kind: "input".into(),
-            text: format!("#{} {}", w.dispatch_id, w.title),
+            // As the owner knows it: its board task, else its title.
+            text: match w.work_task_id {
+                Some(t) => format!("#{t} {}", w.title),
+                None => w.title.clone(),
+            },
             since: hand_since
                 .get(&w.dispatch_id)
                 .copied()
@@ -506,9 +510,21 @@ pub(super) async fn db_facts(db: &AppDatabase, row: &agent_entity::Model) -> DbF
             dispatches.iter().collect();
         super::acceptance::views_of(db, &refs, &tasks).await
     };
+    // Work the owner ignored as it stands: its board task as it was then,
+    // or — no board task's — the work itself.
+    let dismissed = if dispatches.is_empty() {
+        Default::default()
+    } else {
+        super::activity_dismiss::load(&db.conn).await
+    };
     let mut hand: Vec<HandWork> = dispatches
         .into_iter()
         .map(|d| {
+            let at = d
+                .work_task_id
+                .and_then(|id| tasks.get(&id))
+                .map_or(d.updated_at, |t| t.updated_at);
+            let ignored = dismissed.contains(&super::activity_dismiss::hand_mark(d.id, at));
             let pr = d.work_task_id.and_then(|id| prs.get(&id)).cloned();
             let ladder = super::acceptance::ladder_with(
                 super::watch::with_pr(
@@ -529,6 +545,8 @@ pub(super) async fn db_facts(db: &AppDatabase, row: &agent_entity::Model) -> DbF
                 work_task_id: d.work_task_id,
                 conversation_id: d.conversation_id,
                 ladder,
+                is_check: d.is_check,
+                ignored,
             }
         })
         .collect();
@@ -538,12 +556,7 @@ pub(super) async fn db_facts(db: &AppDatabase, row: &agent_entity::Model) -> DbF
     let has_open_items = svc::has_open_matters(&db.conn, bot).await.or_failed();
     let mut awaiting = Vec::new();
     let mut names: HashMap<i32, String> = HashMap::new();
-    for m in msvc::live_messages_from(&db.conn, bot)
-        .await
-        .or_failed()
-        .into_iter()
-        .filter(|m| m.wants_reply)
-    {
+    for m in msvc::awaited_messages_from(&db.conn, bot).await.or_failed() {
         if let std::collections::hash_map::Entry::Vacant(slot) = names.entry(m.to_bot_id) {
             let name = svc::get_bot_any(&db.conn, m.to_bot_id)
                 .await
@@ -754,6 +767,8 @@ async fn session_step(
         exit_code: None,
         hits: None,
         dispatch_id: None,
+        work_task_id: None,
+        work_title: None,
     };
     match block {
         LiveContentBlock::ToolCallRef { tool_call_id } => {
@@ -814,6 +829,8 @@ impl PersonalAgentEngine {
                     exit_code: None,
                     hits: None,
                     dispatch_id: None,
+                    work_task_id: None,
+                    work_title: None,
                 }),
             )),
             Some(t) => {
@@ -825,6 +842,13 @@ impl PersonalAgentEngine {
                         .current_step(token)
                         .map(|raw| line_of(&raw, names)),
                     _ => None,
+                };
+                let step = match step {
+                    Some(mut line) => {
+                        with_work(&self.db, std::slice::from_mut(&mut line)).await;
+                        Some(line)
+                    }
+                    None => None,
                 };
                 Some((t.batch_id, step))
             }
@@ -869,7 +893,9 @@ impl PersonalAgentEngine {
                             step,
                             work: Some(ActivityWork {
                                 dispatch_id: w.dispatch_id,
+                                work_task_id: w.work_task_id,
                                 title: w.title.clone(),
+                                is_check: w.is_check,
                             }),
                             turn: None,
                         },
@@ -1233,5 +1259,31 @@ pub async fn turn_steps(db: &AppDatabase, bot: Option<i32>) -> Vec<StepLine> {
     };
     let raws = state.read().await.reply_turns.steps(&token);
     let names = names(db).await;
-    raws.iter().map(|r| line_of(r, &names)).collect()
+    let mut lines: Vec<StepLine> = raws.iter().map(|r| line_of(r, &names)).collect();
+    with_work(db, &mut lines).await;
+    lines
+}
+
+/// The work steps name by its dispatch, as the owner knows it: its board
+/// task, else its title.
+async fn with_work(db: &AppDatabase, lines: &mut [StepLine]) {
+    let mut found: HashMap<i32, Option<(Option<i32>, String)>> = HashMap::new();
+    for line in lines.iter_mut() {
+        let Some(id) = line.dispatch_id else {
+            continue;
+        };
+        let work = match found.get(&id) {
+            Some(w) => w.clone(),
+            None => {
+                let d = svc::get_dispatch(&db.conn, id).await.ok().flatten();
+                let w = d.map(|d| (d.work_task_id, d.title));
+                found.insert(id, w.clone());
+                w
+            }
+        };
+        if let Some((task, title)) = work {
+            line.work_task_id = task;
+            line.work_title = Some(title);
+        }
+    }
 }

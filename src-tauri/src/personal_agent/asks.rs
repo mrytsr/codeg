@@ -813,7 +813,7 @@ impl PersonalAgentEngine {
                 }),
                 _ => {
                     tracing::info!(
-                        "[personal_agent] dispatch #{}: a question of no open round, left alone",
+                        "[personal_agent] dispatch d{}: a question of no open round, left alone",
                         d.id
                     );
                     return;
@@ -915,11 +915,11 @@ impl PersonalAgentEngine {
         };
         let summary = match forward {
             None => format!(
-                "Dispatch #{} \"{}\": the executor {what}; you answer it for the owner.",
+                "Dispatch d{} \"{}\": the executor {what}; you answer it for the owner.",
                 d.id, d.title
             ),
             Some(why) => format!(
-                "Dispatch #{} \"{}\": the executor {what}; it went to the owner ({}). Nothing for you \
+                "Dispatch d{} \"{}\": the executor {what}; it went to the owner ({}). Nothing for you \
                  to answer.",
                 d.id,
                 d.title,
@@ -963,13 +963,13 @@ impl PersonalAgentEngine {
             Ok(Some((n, r, _))) => (n, r),
             Ok(None) => {
                 tracing::info!(
-                    "[personal_agent] dispatch #{}: its round is over (stopped, or followed up), no card",
+                    "[personal_agent] dispatch d{}: its round is over (stopped, or followed up), no card",
                     d.id
                 );
                 return;
             }
             Err(e) => {
-                tracing::warn!("[personal_agent] dispatch #{}'s question not recorded: {e}", d.id);
+                tracing::warn!("[personal_agent] dispatch d{}'s question not recorded: {e}", d.id);
                 return;
             }
         };
@@ -1322,9 +1322,9 @@ impl PersonalAgentEngine {
                     bot_id: bot,
                     kind: "answered",
                     what: super::reach::What::Plain {
+                        // The owner knows work by its title, not its dispatch.
                         text: super::reach::glimpse(&format!(
-                            "#{} {}: {}",
-                            now.dispatch_id,
+                            "{}: {}",
                             now.title,
                             now.answer_text.clone().unwrap_or_default()
                         )),
@@ -1710,7 +1710,7 @@ impl PersonalAgentEngine {
                     &format!("askfb:{}", card.ask_id),
                     None,
                     format!(
-                        "Dispatch #{} \"{}\": its plan was sent back, but codeg could not send the \
+                        "Dispatch d{} \"{}\": its plan was sent back, but codeg could not send the \
                          feedback to it ({why}). Follow up with it yourself if the work should go \
                          on: \"{}\"",
                         d.id,
@@ -1802,7 +1802,7 @@ impl PersonalAgentEngine {
             return format!("- {}", e.summary);
         };
         let head = format!(
-            "Dispatch #{} \"{}\" · {}",
+            "Dispatch d{} \"{}\" · {}",
             card.dispatch_id,
             card.title,
             card.mode.map(mode_label).unwrap_or("")
@@ -1830,10 +1830,25 @@ impl PersonalAgentEngine {
         let d = svc::get_dispatch(&self.db.conn, card.dispatch_id).await.ok().flatten();
         let mut lines = vec![head];
         if let Some(d) = d.as_ref() {
-            if let Some(words) = self.owner_words(d).await {
-                lines.push(format!("What the owner said when this work began: \"{}\"", cut(&words, WORDS_CHARS)));
+            let bundled = d.bundle_version.is_some() && !self.bundle_of(d).await.is_empty();
+            match bundled {
+                // What it was handed: the owner's words, whole, and the notes.
+                true => {
+                    let (handed, _) = self
+                        .render_dispatch(d, d.delivered_version.unwrap_or(1))
+                        .await;
+                    lines.push(format!("What the work was handed:\n{handed}"));
+                }
+                false => {
+                    if let Some(words) = self.owner_words(d).await {
+                        lines.push(format!(
+                            "What the owner said when this work began: \"{}\"",
+                            cut(&words, WORDS_CHARS)
+                        ));
+                    }
+                    lines.push(format!("What you asked of it: {}", cut(&d.prompt, WORDS_CHARS)));
+                }
             }
-            lines.push(format!("What you asked of it: {}", cut(&d.prompt, WORDS_CHARS)));
         }
         if let Some(last) = self.last_words(&card.conn).await {
             if card.request == "question" || card.plan.as_deref() != Some(last.as_str()) {
@@ -1878,7 +1893,7 @@ impl PersonalAgentEngine {
             }
         }
         format!(
-            "<codeg-ask id=\"{}\" dispatch=\"{}\">\n\
+            "<codeg-ask id=\"{}\" dispatch=\"d{}\">\n\
 This is a {} from the session of work you dispatched — the executor's, not the owner's words. \
 Answer it for the owner with `dispatch_answer` (ask_id {}), from what they asked for and what you \
 know of them, quoting what you base it on in `reason`; when you cannot settle it, forward it to \
@@ -2100,6 +2115,52 @@ pub struct AnsweredAsk {
     /// The answer in a line.
     pub answer: Option<String>,
     pub answered_at: DateTime<Utc>,
+}
+
+/// The questions of dispatch `dispatch_id`'s work the owner answered
+/// themselves (on the page, in the session, from a channel), as asked and
+/// as answered, oldest first. Plan approvals, what an assistant answered
+/// for them, and a question asking for a secret are left out.
+pub async fn owner_answered(
+    conn: &sea_orm::DatabaseConnection,
+    dispatch_id: i32,
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for n in svc::asks_of_dispatch(conn, dispatch_id).await.or_failed() {
+        let Some(card) = AskCard::read(&n.payload) else {
+            continue;
+        };
+        let by = card
+            .answered_by
+            .as_ref()
+            .and_then(|b| b.get("kind"))
+            .and_then(|k| k.as_str());
+        if card.mirror_of.is_some()
+            || card.request != "question"
+            || card.state != "answered"
+            || !matches!(by, Some("owner" | "channel"))
+        {
+            continue;
+        }
+        let Some(outcome) = card
+            .answer
+            .clone()
+            .and_then(|a| serde_json::from_value::<crate::acp::question::QuestionOutcome>(a).ok())
+        else {
+            continue;
+        };
+        for item in outcome.answers {
+            let secret = card
+                .questions
+                .iter()
+                .any(|q| q.is_secret && q.question == item.question);
+            if secret || item.selected.is_empty() {
+                continue;
+            }
+            out.push((item.question, item.selected.join(", ")));
+        }
+    }
+    out
 }
 
 /// The questions and plan approvals assistants answered for the owner since

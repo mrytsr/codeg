@@ -1,7 +1,9 @@
 "use client"
 
 /**
- * The work a reply handed out, as pills under its text (`WorkPill`): what
+ * The work a reply handed out that is not a card of its own (`WorkCard`:
+ * a check, a pull request's round, a follow-up that never went out), as
+ * pills under its text (`WorkPill`): what
  * each piece is — and, for work handed over from another assistant, that
  * one's name — how it stands as an icon, and how long it has been going
  * while it runs — read from the
@@ -9,7 +11,7 @@
  * same work in two replies (dispatched in one, continued in another) reads
  * the same. A follow-up's pill says so. A pill opens the work's session in
  * the drawer on the right (a task's own, or the conversation a chat or
- * session dispatch runs in); a chevron says it does. The rest — how it
+ * session dispatch runs in); an arrow out says it does. The rest — how it
  * runs and where — is the news card's, which comes later in the list.
  * Under a pill, the
  * assistant's acceptance criteria when it wrote them (7.5); over the pill of
@@ -37,13 +39,12 @@ import {
   canOpenWork,
   INSET_HOVER,
   num,
-  str,
   useOpenWork,
   useOtherAssistant,
   usePageScope,
   workTargetOf,
 } from "./shared"
-import { CheckLabel, DoneWhen } from "./acceptance-bits"
+import { asHandoff, CheckLabel, HandoffSummary } from "./acceptance-bits"
 import { useStoppedWords, useWorkStoppable, WorkStopButton } from "./task-strip"
 import { WorkPill } from "./work-card"
 
@@ -134,7 +135,7 @@ function DispatchPill({
   // The acceptance check of other work (7.5): which round.
   const checkFor = info?.check_for ?? num(data, "check_for")
   const checkRound = info?.check_round ?? num(data, "check_round")
-  const doneWhen = info?.done_when ?? str(data, "done_when")
+  const handoff = info?.handoff ?? asHandoff(data?.handoff)
   const prFix = prFixOf(data?.pr_fix)
   // [Stop] beside it while its work moves (5.7) — not on a follow-up that
   // never went out: it reads the work's latest state, which a later
@@ -166,7 +167,8 @@ function DispatchPill({
     info?.state === "canceled" && info.stopped_by
       ? stoppedWords(info.stopped_by, info.stop_reason, agentName)
       : null
-  if (checkFor == null && !doneWhen && !prFix && !stopped) return pill
+  const showHandoff = !!handoff && data?.followup !== true
+  if (checkFor == null && !showHandoff && !prFix && !stopped) return pill
   return (
     <div className="flex max-w-full min-w-0 flex-col items-start gap-1">
       {checkFor != null ? (
@@ -182,8 +184,8 @@ function DispatchPill({
           {stopped}
         </p>
       ) : null}
-      {doneWhen && data?.followup !== true ? (
-        <DoneWhen text={doneWhen} className="ps-1" />
+      {showHandoff ? (
+        <HandoffSummary handoff={handoff} className="ps-1" />
       ) : null}
     </div>
   )

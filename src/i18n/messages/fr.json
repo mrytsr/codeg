@@ -10983,7 +10983,7 @@
         },
         "rule_repeat": {
           "title": "Une demande répétée",
-          "hint": "À ce nombre de demandes similaires en 30 jours, propose d’en faire une routine.",
+          "hint": "Quand une demande similaire revient sur ce nombre de jours différents en 30 jours, propose d’en faire une routine.",
           "on": "Activé",
           "off": "Désactivé"
         },
@@ -11030,8 +11030,8 @@
           "hint": "Jours avant la carte de sujet en sommeil"
         },
         "rule_repeat_count": {
-          "title": "Demandes avant de proposer une routine",
-          "hint": "Demandes avant de proposer une routine"
+          "title": "Jours de demande avant de proposer une routine",
+          "hint": "Jours de demande avant de proposer une routine"
         },
         "brief": {
           "title": "Point du matin",
@@ -11473,7 +11473,11 @@
       "more": "{count} de plus",
       "doneWhen": "Terminé quand",
       "check": "Vérification de validation",
-      "checkRound": "Vérification de validation · tour {round}"
+      "checkRound": "Vérification de validation · tour {round}",
+      "ownerWords": "Les mots du propriétaire",
+      "notes": "Notes",
+      "handoffPending": "Exigence mise à jour · en cours d'envoi",
+      "staleResult": "Terminé sur une version antérieure de l'exigence"
     },
     "event": {
       "acceptanceEvidence": "Éléments de la recette",
@@ -11482,8 +11486,9 @@
       "more": "Tout afficher",
       "less": "Réduire",
       "source": "Source",
-      "showText": "Afficher l’original",
-      "hideText": "Masquer l’original",
+      "report": "Compte rendu",
+      "ignored": "Ignoré",
+      "showActions": "Afficher les actions",
       "fold": "Réduire",
       "makeRoutine": "En faire une routine…",
       "note": {
@@ -11811,7 +11816,7 @@
         "suggested": "Suggestion : créer un nouvel assistant",
         "dismissed": "Non créé",
         "undone": "Annulé",
-        "open": "Ouvrir",
+        "open": "Ouvrir sa conversation",
         "undoOne": "Annuler",
         "undoneOne": "Annulé",
         "quote": "Vous avez dit : « {quote} »",
@@ -11889,16 +11894,16 @@
       "compact": "Range son contexte",
       "dispatch": "Confie le travail à {target}",
       "dispatchSome": "Confie du travail",
-      "followup": "Relance #{id}",
+      "followup": "Relance {work}",
       "followupSome": "Fait une relance",
-      "stop": "Arrête #{id}",
+      "stop": "Arrête {work}",
       "stopSome": "Arrête un travail",
       "message": "Pose une question à {target}",
       "messageSome": "Pose une question à un autre assistant",
       "awaitingReply": "Attend la réponse de {name}",
       "needsAnswer": "Besoin de votre réponse",
       "needsApproval": "Besoin de votre approbation",
-      "workPrefix": "#{id} {title} : {activity}",
+      "workPrefix": "{work} : {activity}",
       "notes": "Note les points du jour avant le rangement"
     },
     "did": {
@@ -11922,12 +11927,12 @@
       "searchSome": "A fait une recherche",
       "commit": "A fait un commit : {target}",
       "commitPlain": "A fait un commit",
-      "dispatch": "A confié à {target} : #{id}",
-      "dispatchPlain": "A confié #{id}",
+      "dispatch": "A confié à {target} : {work}",
+      "dispatchPlain": "A confié {work}",
       "dispatchSome": "A confié du travail",
-      "followup": "A relancé #{id}",
+      "followup": "A relancé {work}",
       "followupSome": "A fait une relance",
-      "stop": "A arrêté #{id}",
+      "stop": "A arrêté {work}",
       "stopSome": "A arrêté un travail",
       "message": "A envoyé un message à {target}",
       "messageSome": "A envoyé un message",
@@ -12042,7 +12047,7 @@
       "diff": "<add>+{added}</add> <del>−{removed}</del>, {files, plural, one {# fichier} other {# fichiers}}",
       "diffOnly": "<add>+{added}</add> <del>−{removed}</del>",
       "viewPr": "Voir la PR",
-      "openSession": "Ouvrir la conversation",
+      "openSession": "Voir la session de travail",
       "stop": "Arrêter",
       "prOpened": "PR ouverte",
       "prNotTracked": "codeg ne la surveille pas",
@@ -12086,7 +12091,7 @@
       },
       "suggestion": "{name} penche pour : {suggestion}",
       "reason": "Pourquoi : {reason}",
-      "openSession": "Ouvrir la session",
+      "openSession": "Voir la session de travail",
       "answer": {
         "skipped": "ignorée",
         "empty": "aucune réponse",
@@ -12527,7 +12532,7 @@
       "revise": "Renvoyer tel quel",
       "accept": "Valider",
       "recheck": "Vérifier à nouveau",
-      "openTask": "Ouvrir la tâche",
+      "openTask": "Voir la session de travail",
       "accepted": "Validé",
       "revised": "Renvoyé pour modification",
       "void": "L'arbre de travail a changé pendant la vérification — ce tour est annulé",
@@ -12542,7 +12547,10 @@
       "historyAccepted": "Tour {round} : validé",
       "historyAsked": "Tour {round} : soumis à vous",
       "historyChanged": "Tour {round} : validé, puis l'arbre de travail a changé",
-      "historyOpen": "Tour {round} : en cours"
+      "historyOpen": "Tour {round} : en cours",
+      "acceptedUnverified": "Accepté sans vérification",
+      "staleHandoff": "Ne s'applique plus — l'exigence a été mise à jour",
+      "recheckPending": "La mise à jour du propriétaire est en route vers le travail ; elle sera revérifiée automatiquement à son arrivée."
     },
     "forge": {
       "heading": {
@@ -12588,6 +12596,7 @@
         "draft": "C'est un brouillon",
         "after_acceptance": "La PR a des commits après son acceptation",
         "not_accepted": "Son acceptation n'est pas validée",
+        "requirement_updated": "L'exigence a été mise à jour après son acceptation",
         "not_delivered": "codeg n'a pas livré la version acceptée dans cette PR",
         "checks_unreadable": "codeg ne peut pas lire ses vérifications",
         "checks_partial": "Certaines vérifications sont illisibles",
@@ -12603,7 +12612,10 @@
       "look": "Voir",
       "again": "Refaire",
       "letBe": "Laisser tel quel",
-      "open": "Ouvrir"
+      "open": "Voir sur {site}",
+      "ignored": "Ignoré",
+      "showActions": "Afficher ses boutons",
+      "hideActions": "Masquer ses boutons"
     },
     "pr": {
       "event": {
@@ -12828,7 +12840,7 @@
           "run_now": "l'exécuter maintenant",
           "edit": "la modifier"
         },
-        "repeatBody": "Vous avez demandé quelque chose de semblable {count} fois en 30 jours.",
+        "repeatBody": "Vous avez demandé quelque chose de semblable sur {count} jours différents en 30 jours.",
         "pausedWorkAgent": "L'agent avec lequel il travaille est inutilisable : non installé ou désactivé.",
         "pausedFailures": "Elle a échoué trois fois d'affilée.",
         "trial": "Son exécution d'essai a commencé.",
@@ -12843,7 +12855,8 @@
         "open": "Ouvrir les routines",
         "confirm": "Routine à confirmer",
         "confirmChange": "Changement de routine à confirmer",
-        "setWorkAgent": "Choisir l'agent pour son travail"
+        "setWorkAgent": "Choisir l'agent pour son travail",
+        "pausedUpgrade": "En pause lors de la mise à jour : les données de l'assistant ont été effacées. Reprenez-la si elle est toujours utile."
       },
       "more": "Plus d'actions"
     },
@@ -12943,7 +12956,7 @@
           "hours": "heures",
           "minutes": "min",
           "days": "jours",
-          "times": "demandes"
+          "requestDays": "jours"
         },
         "failed": {
           "title": "Échec dont personne ne s’occupe",
@@ -12975,7 +12988,7 @@
         },
         "repeat": {
           "title": "Une demande répétée",
-          "hint": "À ce nombre de demandes similaires en 30 jours, propose d’en faire une routine."
+          "hint": "Quand une demande similaire revient sur ce nombre de jours différents en 30 jours, propose d’en faire une routine."
         },
         "suggest": {
           "title": "Suggestions des assistants",
