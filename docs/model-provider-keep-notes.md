@@ -141,3 +141,18 @@
 - 残留审计照常执行（`ProviderProtocol` / `ProviderEndpoint` / `provider_endpoint_missing` / `model-provider-dialog` 等关键词）：仅剩 tjx 自有的 `TomlEdit::ProviderEndpoint`（`acp/codex_catalog_commit/`、`commands/codex_catalog.rs`），通过。
 - 验证：`cargo check` 双模式（-j8）、`pnpm build`、release `codeg-server`（server-bin，-j8，tmux 内 14m01s）全部通过，产物确认为 0.50.2；provider 关键点抽查（HERMES_PROVIDERS、`model_provider_api_types`、i18n `ModelProviderSettings`、`MODEL_PROVIDER_AGENT_TYPES`、`modelProviderHint`）全部在位。
 - 经验：0.50.1 的排除清单是针对上游那次 provider 重写的专项操作；0.50.2 证明上游并非每次升级都带 provider 变更。后续升级先按第三节对照表 + 第四节 checklist 预检上游 diff（`git log --stat` 扫 provider 关键词），命中才动手，未命中直接常规合并。
+
+## 八、语音输入功能全平台移除（2026-12-03）
+
+应需求，语音输入（whisper 转写 + sherpa-onnx 流式识别）从**所有平台**移除——桌面版与服务器版均不再包含。采用 feature 门控而非删码：`voice-stream` feature 定义保留在 `src-tauri/Cargo.toml`，但**不再被任何默认构建启用**（已从 `tauri-runtime` feature 列表移除），显式 `--features voice-stream` 可随时恢复。
+
+**后端改动**（全部挂进既有 `voice-stream` 门控）：
+
+- `Cargo.toml`：`tauri-runtime` 不再携带 `voice-stream`；feature 定义与注释更新。
+- `commands/mod.rs` / `web/handlers/mod.rs`：`pub mod voice`（whisper）与 `pub mod voice_stream`（流式）均 `#[cfg(feature = "voice-stream")]`。
+- `web/router.rs`：whisper 三路由（`/voice_transcribe`、`/voice_status`、`/voice_ensure_ready`）从主 builder 链移入文件末尾既有的 cfg'd 扩展块（`#[cfg]` 不能出现在 builder 链中间——参见提交 `18158aed2` 的先例），`VOICE_BODY_LIMIT` 常量一并挪入块内。feature 关闭时四块语音代码全部不编译、路由不注册、sherpa-onnx 不链接。
+- `lib.rs`（`mod tauri_app`）：导入拆为独立的 `#[cfg(feature = "voice-stream")] use crate::commands::{voice as voice_commands, voice_stream as voice_stream_commands};`；`generate_handler!` 列表内的 9 个语音命令逐条加 `#[cfg]`——tauri-macros（2.7.3）的 `CommandDef` 解析支持每条目 outer attributes 并把它们带到生成的 match arm 上，因此无需复制整条注册列表。
+
+**前端改动**：仅从 composer 移除 `<ComposerVoiceButton>` 的使用、import 与配套回调（`message-input.tsx`）；组件 `composer-voice-button.tsx`、`lib/voice-input.ts`、`api.ts` 语音函数及其测试**保留在树里**（上游合并友好，不再被渲染就不会调用死端点）。
+
+**下次上游合并注意**：上游若带语音相关提交（voice / whisper / sherpa / ComposerVoiceButton 关键词），**不要恢复**——按本节模式保持门控；`voice-stream` 仍不出现在任何 feature 组合中。

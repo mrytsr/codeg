@@ -55,6 +55,9 @@ pub mod terminal;
 pub mod token_usage;
 mod upload_jail;
 pub mod version_control;
+// Voice input (whisper + streaming STT): gated on `voice-stream`, which no
+// shipped build enables — voice input is removed from every platform.
+#[cfg(feature = "voice-stream")]
 pub mod voice;
 #[cfg(feature = "voice-stream")]
 pub mod voice_stream;

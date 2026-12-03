@@ -22,13 +22,14 @@ crate-type = ["rlib"]
 
 [features]
 default = ["tauri-runtime", "browser-child"]
-# Streaming composer STT (sherpa-onnx). Rides `tauri-runtime` — every desktop
-# build has it — but a `--no-default-features` server/mcp build only gets it
-# when named explicitly. See the dependency comment above: the Windows cross
-# build leaves it off (MSVC-only prebuilt libs).
+# Voice input (whisper.cpp STT + streaming sherpa-onnx). Enabled by NO shipped
+# build: voice input is removed from every platform (desktop and server), so
+# all voice code, routes and command registrations are gated on this feature.
+# It stays defined so an explicit opt-in build can bring the feature back.
+# See the dependency comment above: the Windows cross build cannot link the
+# MSVC-only prebuilt libs anyway.
 voice-stream = ["dep:sherpa-onnx"]
 tauri-runtime = [
-    "voice-stream",
     "dep:tauri",
     "dep:tauri",
     "dep:tauri-plugin-opener",

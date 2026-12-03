@@ -108,7 +108,10 @@ pub mod token_usage;
 pub mod turn_window;
 pub mod version_control;
 /// Local whisper.cpp speech-to-text for the composer's voice button (both
-/// runtimes: the Tauri command and the Axum handler share `_core`).
+/// runtimes: the Tauri command and the Axum handler share `_core`). Gated on
+/// `voice-stream`, which no shipped build enables — voice input is removed
+/// from every platform (desktop and server).
+#[cfg(feature = "voice-stream")]
 pub mod voice;
 /// Streaming zh+en speech-to-text (sherpa-onnx): partial transcripts while
 /// the user speaks, for locales that would otherwise wait on the full

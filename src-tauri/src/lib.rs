@@ -133,11 +133,14 @@ mod tauri_app {
         session_info as session_info_commands,
         system_settings, terminal as terminal_commands,
         token_usage as token_usage_commands,
-        version_control, voice as voice_commands,
-        voice_stream as voice_stream_commands,
-        windows, work_task as work_task_commands,
+        version_control, windows, work_task as work_task_commands,
         workspace_state as workspace_state_commands, workspace_windows,
     };
+    // Voice input commands. Gated on `voice-stream`, which no shipped build
+    // enables — voice input is removed from every platform (desktop and
+    // server).
+    #[cfg(feature = "voice-stream")]
+    use crate::commands::{voice as voice_commands, voice_stream as voice_stream_commands};
     use crate::terminal::manager::TerminalManager;
     use crate::{db, git_credential, network, paths, process, web};
     use tauri::Manager;
@@ -2642,18 +2645,28 @@ mod tauri_app {
                 web::get_web_service_config,
                 web::update_web_service_config,
                 web::probe_web_service_port,
-                // Composer voice input: local whisper.cpp STT + readiness probe.
+                // Voice input (whisper STT + streaming sherpa-onnx). Gated on
+                // `voice-stream`, which no shipped build enables — voice
+                // input is removed from every platform (desktop and server).
+                // tauri-macros parses per-entry attributes and carries them
+                // onto the generated match arms, so #[cfg] works here.
+                #[cfg(feature = "voice-stream")]
                 voice_commands::voice_transcribe,
+                #[cfg(feature = "voice-stream")]
                 voice_commands::voice_ensure_ready,
+                #[cfg(feature = "voice-stream")]
                 voice_commands::voice_status,
-                // Streaming zh+en voice input (sherpa-onnx). The
-                // `voice-stream` feature rides `tauri-runtime`, so every
-                // desktop build has it.
+                #[cfg(feature = "voice-stream")]
                 voice_stream_commands::voice_stream_prepare,
+                #[cfg(feature = "voice-stream")]
                 voice_stream_commands::voice_stream_start,
+                #[cfg(feature = "voice-stream")]
                 voice_stream_commands::voice_stream_chunk,
+                #[cfg(feature = "voice-stream")]
                 voice_stream_commands::voice_stream_stop,
+                #[cfg(feature = "voice-stream")]
                 voice_stream_commands::voice_stream_status,
+                #[cfg(feature = "voice-stream")]
                 voice_stream_commands::voice_stream_cancel,
             ])
             .build(context)
