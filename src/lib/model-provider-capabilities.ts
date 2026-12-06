@@ -37,6 +37,27 @@ export const AGENT_MODEL_PROVIDER_API_TYPES: Partial<
   ],
   deepseek: ["openai-completions"],
   antigravity: ["google-generative-ai"],
+  // Native-config adapters: codeg projects the provider into each CLI's own
+  // config file (`model_provider_native_config.rs`) — OpenClaw's gateway
+  // `openclaw.json`, Command Code's `providers.json` (no Google family), and
+  // MiniMax Code's `config.yaml` `custom_provider` tree.
+  open_claw: [
+    "openai-completions",
+    "openai-responses",
+    "anthropic-messages",
+    "google-generative-ai",
+  ],
+  command_code: [
+    "openai-completions",
+    "openai-responses",
+    "anthropic-messages",
+  ],
+  minimax_code: [
+    "openai-completions",
+    "openai-responses",
+    "anthropic-messages",
+    "google-generative-ai",
+  ],
 }
 
 /** Agents whose existing panel does not already have a Model Provider mode. */
@@ -52,6 +73,9 @@ export const MODEL_PROVIDER_SOURCE_CARD_AGENT_TYPES: AgentType[] = [
   "grok",
   "deepseek",
   "antigravity",
+  "open_claw",
+  "command_code",
+  "minimax_code",
 ]
 
 /** Stable ids are intentionally shown in the settings UI: provider and model

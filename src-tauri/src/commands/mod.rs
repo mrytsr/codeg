@@ -78,6 +78,7 @@ pub mod mcp_service;
 pub mod model_provider;
 pub mod model_provider_file;
 pub mod model_provider_launch;
+pub mod model_provider_native_config;
 pub mod model_provider_probe;
 /// OpenCode 2's provider credentials, through OpenCode's own API (both
 /// runtimes).

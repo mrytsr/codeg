@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import type { AgentType } from "./types"
 import {
   countCompatibleModelProviders,
   getModelProviderApiTypes,
@@ -109,5 +110,23 @@ describe("model provider capabilities", () => {
 
   it("gives Claude a settings source card", () => {
     expect(MODEL_PROVIDER_SOURCE_CARD_AGENT_TYPES).toContain("claude_code")
+  })
+
+  // Native-config adapters (model_provider_native_config.rs): OpenClaw and
+  // MiniMax Code cover all four API families, Command Code has no Google one.
+  it("gives the native-config agents a source card with their API families", () => {
+    for (const agent of [
+      "open_claw",
+      "command_code",
+      "minimax_code",
+    ] as AgentType[]) {
+      expect(MODEL_PROVIDER_SOURCE_CARD_AGENT_TYPES).toContain(agent)
+      expect(supportsModelProviderSourceCard(agent)).toBe(true)
+    }
+    expect(getModelProviderApiTypes("open_claw")).toHaveLength(4)
+    expect(getModelProviderApiTypes("minimax_code")).toHaveLength(4)
+    expect(getModelProviderApiTypes("command_code")).not.toContain(
+      "google-generative-ai"
+    )
   })
 })

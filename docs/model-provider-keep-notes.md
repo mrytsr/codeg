@@ -156,3 +156,60 @@
 **前端改动**：仅从 composer 移除 `<ComposerVoiceButton>` 的使用、import 与配套回调（`message-input.tsx`）；组件 `composer-voice-button.tsx`、`lib/voice-input.ts`、`api.ts` 语音函数及其测试**保留在树里**（上游合并友好，不再被渲染就不会调用死端点）。
 
 **下次上游合并注意**：上游若带语音相关提交（voice / whisper / sherpa / ComposerVoiceButton 关键词），**不要恢复**——按本节模式保持门控；`voice-stream` 仍不出现在任何 feature 组合中。
+
+## 九、Pi 供应商 workspace 补 `input` 字段（2026-12-06）
+
+**问题**：模型供应商启动的 pi 会话里，模型看不到用户发的图片（thinking 反复出现"看不到图"），跨供应商（ark、Magpie 等）复现；用户原生 `~/.pi/agent` 配置不受影响。会话 jsonl 里图片块（base64）一直在，说明 pi 存了图但没发给模型。
+
+**根因链**：
+
+- `commands/model_provider_launch.rs` 的 `write_pi_workspace` 生成 pi 专用 `models.json` 时，model 条目只写 `compat`/`id`/`name`/`reasoning`，**漏写 `input`**——尽管 `selection.model.input` 就在手边（`commands/acp.rs` 注入 `CODEG_MODEL_INPUT` 用的正是这个字段）。
+- pi（`@earendil-works/pi-coding-agent`）对没有 `input` 声明的模型默认按纯文本处理：bundle 内 `input: definition.input ?? ["text"]`；随后 transform-messages 的 `downgradeUnsupportedImages` 在 `!model.input.includes("image")` 时把消息里的 image 块替换为 `"(image omitted: model does not support images)"` 占位文本（tool 结果用 `"(tool image omitted: ...)"`），模型只看到占位符。
+- 磁盘实证：`~/.local/share/codeg/model-provider/pi/<会话id>/models.json` 所有 model 条目均无 `input` key。
+
+**修复**：
+
+- `write_pi_workspace`（`commands/model_provider_launch.rs:605` 附近）的 model 条目补 `input` 数组：`selection.model.input.iter().map(|kind| Value::String(kind.as_str().into()))`（`ModelInputKind::as_str()` = `"text"`/`"image"`，`models/model_provider_file.rs:52`），与 `CODEG_MODEL_INPUT` 注入同源，保证两条链路永远一致。
+- 测试 `pi_workspace_writes_settings_auth_models` 增加断言 `p["models"][0]["input"] == ["text","image"]`。
+
+**保护要点**：这是 tjx 侧对 pi workspace 投影的本地修复，上游没有此逻辑。上游合并时若 `model_provider_launch.rs` 冲突，`write_pi_workspace` 中 model 条目的 `input` 字段必须保留；同理，给其他 agent 新增 workspace 投影（opencode/cline/hermes 等）时也不要丢模型能力声明（`input`/`reasoning` 等），否则会以"上游没写"为由被静默合并掉。
+
+## 十、OpenClaw / MiniMax Code / Command Code 供应商绑定修复与 mcode 凭据调查（2026-12-06）
+
+**问题**：三个新支持的 agent（OpenClaw、MiniMax Code、Command Code）在对话里选择模型供应商后无法建立会话：OpenClaw 报 `ACP protocol error: ... ACP bridge failed: Client credential migration is incomplete or stale; run openclaw doctor --fix`；MiniMax Code / Command Code 报「无法建立会话：没有可用的登录凭据。请在设置 → 智能体 → … 中重新登录」（i18n `agentAuthRequired`，`src/i18n/messages/zh-CN.json:3538`，转发自 ACP `auth_required`）。
+
+### 10.1 OpenClaw：`models[].name` 缺失导致 schema 致命校验错
+
+**根因链**：
+
+- `commands/model_provider_native_config.rs` 的 `openclaw_model_entry` 生成 OpenClaw `models[]` 条目时，`name` 为空就**不写**该字段；而 OpenClaw 的模型 schema 中 `models[].name` 是**必填**字符串 → 写盘的 `openclaw.json` 校验失败 → ACP bridge 拒绝启动。
+- 报错文案**误导性极强**：提示「run openclaw doctor --fix」（credential migration），但真实根因是 schema 校验；`openclaw doctor --fix --non-interactive` 也修不了（无迁移项，结尾 `Doctor blocked`）。诊断入口应是 `openclaw doctor --lint`。
+- 同文件相关约束：`models` 必须是**数组**而非对象（gateway 报 "expected array, received object"），代码注释（`model_provider_native_config.rs:309` 附近）已说明。
+
+**修复（代码 + 存量配置双保险）**：
+
+1. 代码：`openclaw_model_entry`（`commands/model_provider_native_config.rs:319-330`）改为**无条件写 `name`**：`non_empty(model.name.as_deref()).unwrap_or(&model.id)`——name 缺失时回退用 model id，杜绝再写出缺 `name` 的配置。
+2. 存量配置：历史写盘的坏配置手动用 jq 给 `~/.openclaw/openclaw.json` 中 `codeg-*` provider 的 `models[]` 条目补 `"name": "<模型id>"`（备份 `~/.openclaw/openclaw.json.bak-doctorfix`）。修后 `openclaw doctor --lint` 致命错清零，只剩 2 条既有 warning（browser relay 旧版认证、apiKey 明文提示；后者可选 SecretRef 加固，暂不改）。
+
+### 10.2 MiniMax Code：无代码可修，凭据走官方 API key 或 OAuth
+
+- `mcode provider list` 三来源：`minimax_oauth` active（managed login，无登录态→报错根源）、`minimax_api` enabled no key、`custom_provider:codeg-*` enabled 有 key（tjx 注入的方舟凭据）。
+- **关键结论**：`mcode provider use <source>` 只接受 `token-plan` / `api-key`；custom provider 不能作为 MiniMax 凭据来源——**绑定方舟 custom provider 的会话同样绕不过 MiniMax 官方凭据检查**，故代码侧无可修点。
+- 官方凭据环境变量映射（源码 `chunks/chunk-BPRXRI4W.js`）：`minimax → MINIMAX_API_KEY`（国际区）、`minimax-cn → MINIMAX_CN_API_KEY`（国内区）。
+- `mcode provider set-minimax-key --api-key-env <名>` 把当时环境变量里的 key **持久化**保存并选中（源码 `chunks/provider-command-MKFDOYFC.js`：`application.setMiniMaxApiKey` → "MiniMax API Key saved and selected."），之后不再依赖 shell 环境 → 对 systemd 服务环境同样生效。
+- 缓解措施：`~/.bashrc`（MiniMax PATH 段落后）已加注释状态的 `MINIMAX_API_KEY` / `MINIMAX_CN_API_KEY` 配置骨架与操作指引。用户二选一：填官方 key 后 `source ~/.bashrc && mcode provider set-minimax-key --api-key-env MINIMAX_API_KEY`；或交互式 `mcode login`。
+
+### 10.3 Command Code
+
+Command Code 适配器 env 注入修复已随本批落地，回归测试 `command_code_adapter_injects_sign_in_and_reference_keys`（`commands/model_provider_native_config.rs` 测试区）锁定该行为。
+
+### 10.4 验证
+
+`cargo test --no-default-features --features server-bin --bin codeg-server --lib`（model_provider 过滤）86 通过 / 0 失败；`cargo clippy --no-default-features --features server-bin --bin codeg-server -- -D warnings` 通过；`CARGO_BUILD_JOBS=8 pnpm buildall`（debug）EXIT_CODE=0，产物 `src-tauri/target/debug/codeg-server` / `codeg-mcp` 已核对。Rust 侧修复需 `sudo systemctl restart codeg` 才对运行中的服务生效。
+
+### 10.5 保护要点
+
+- **`openclaw_model_entry` 必须无条件写 `name`**（回退 id）。上游合并/重构时不要退回「name 为空就不写字段」的写法，否则 OpenClaw schema 校验致命错复现；`models` 必须保持数组形态。
+- OpenClaw 报「credential migration / run openclaw doctor --fix」≠ 真的是凭据迁移问题——先跑 `openclaw doctor --lint` 看 schema 校验，再决定动不动凭据。
+- mcode 的 custom provider 不能替代 MiniMax 官方凭据；「没有可用的登录凭据」类报错在 mcode 侧修，走 `set-minimax-key` 或 `mcode login`，别在 codeg 侧找注入点。
+- `~/.bashrc` 中 mcode 凭据环境变量的注释骨架保留，是官方 api-key 路线的操作指引。

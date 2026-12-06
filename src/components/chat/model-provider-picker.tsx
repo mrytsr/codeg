@@ -153,6 +153,27 @@ export function ModelProviderPicker({
     [agentType]
   )
 
+  // Best-effort write of a choice to the AGENT-level backend memory. The
+  // pre-bind session resolves its launch credentials from that memory, so a
+  // draft-only pick (auto-default, remembered restore, explicit pre-bind
+  // choice) must reach it too — the draft alone cannot, because it is only
+  // persisted onto a conversation when the first message is sent. A failure
+  // just means the session keeps the agent's previous configuration.
+  const rememberForAgent = useCallback(
+    (providerId: string, modelId: string) => {
+      if (agentType == null) return
+      void acpRememberAgentModelSelection(agentType, providerId, modelId).catch(
+        (err) => {
+          console.warn(
+            "[ModelProviderPicker] remember agent selection failed",
+            err
+          )
+        }
+      )
+    },
+    [agentType]
+  )
+
   useEffect(() => {
     if (tabId == null || agentType == null) return
     if (conversationId != null) return // bound conversation owns its selection
@@ -171,6 +192,10 @@ export function ModelProviderPicker({
       return
     }
     setModelProviderDraftSelection(tabId, rememberedForAgent)
+    // Heal the backend memory too: the localStorage pick may predate a data
+    // reset or come from a session that only wrote the frontend mirror, and a
+    // pre-bind launch reads the backend, not localStorage.
+    rememberForAgent(rememberedForAgent.providerId, rememberedForAgent.modelId)
     markModelProviderRestoreSettled(key)
   }, [
     tabId,
@@ -179,6 +204,7 @@ export function ModelProviderPicker({
     draftSelection,
     rememberedForAgent,
     records,
+    rememberForAgent,
   ])
 
   // Auto-default: a composer with no provider · model choice at all — nothing
@@ -269,6 +295,7 @@ export function ModelProviderPicker({
     const modelId = firstWithModels.models[0].id
     if (conversationId == null) {
       setModelProviderDraftSelection(tabId ?? "", { providerId, modelId })
+      rememberForAgent(providerId, modelId)
       return
     }
     void persistSelection(providerId, modelId)
@@ -281,6 +308,7 @@ export function ModelProviderPicker({
     tabId,
     visibleRecords,
     persistSelection,
+    rememberForAgent,
   ])
 
   const handleSelect = useCallback(
@@ -291,25 +319,13 @@ export function ModelProviderPicker({
         // Also remember it on the AGENT: the pre-bind session already needs
         // credentials to start (an agent like Qwen Code refuses `session/new`
         // unauthenticated), and the draft alone cannot reach it until a
-        // conversation exists. Best-effort — a failure just means the session
-        // keeps the agent's previous configuration.
-        if (agentType != null) {
-          void acpRememberAgentModelSelection(
-            agentType,
-            providerId,
-            modelId
-          ).catch((err) => {
-            console.warn(
-              "[ModelProviderPicker] remember agent selection failed",
-              err
-            )
-          })
-        }
+        // conversation exists.
+        rememberForAgent(providerId, modelId)
         return
       }
       void persistSelection(providerId, modelId)
     },
-    [agentType, conversationId, persistSelection, tabId]
+    [conversationId, persistSelection, rememberForAgent, tabId]
   )
 
   const handleOpenProvidersSettings = useCallback(() => {

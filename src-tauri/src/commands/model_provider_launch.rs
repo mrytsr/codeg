@@ -125,6 +125,18 @@ pub(crate) fn apply_launch_adapter(
             apply_kimi_env_model_metadata(selection, runtime_env);
         }
         AgentType::Codex => write_codex_workspace(&ws, selection, api, runtime_env)?,
+        // OpenClaw, Command Code and MiniMax Code cannot take a session
+        // workspace or an env projection: their provider rosters live in
+        // native config files owned by a gateway or a HOME-anchored CLI dir.
+        // The native-config adapter patches the user's real config under the
+        // codeg- namespace (see `model_provider_native_config`).
+        AgentType::OpenClaw | AgentType::CommandCode | AgentType::MiniMaxCode => {
+            crate::commands::model_provider_native_config::apply_native_config_adapter(
+                agent_type,
+                selection,
+                runtime_env,
+            )?;
+        }
         AgentType::Pi => write_pi_workspace(&ws, selection, api, runtime_env)?,
         AgentType::OpenCode => write_opencode_workspace(&ws, selection, api, runtime_env)?,
         AgentType::Cline => write_cline_workspace(&ws, selection, api, runtime_env)?,
@@ -599,6 +611,17 @@ fn write_pi_workspace(
     model.insert(
         "reasoning".to_string(),
         Value::Bool(selection.model.reasoning),
+    );
+    model.insert(
+        "input".to_string(),
+        Value::Array(
+            selection
+                .model
+                .input
+                .iter()
+                .map(|kind| Value::String(kind.as_str().into()))
+                .collect(),
+        ),
     );
     provider.insert(
         "models".to_string(),
@@ -1280,6 +1303,10 @@ mod tests {
         assert_eq!(p["api"], "anthropic-messages");
         assert_eq!(p["models"][0]["id"], "model-1");
         assert_eq!(p["models"][0]["reasoning"], true);
+        assert_eq!(
+            p["models"][0]["input"],
+            serde_json::json!(["text", "image"])
+        );
 
         // The default provider workspace must not become an empty Pi session
         // store; sessions stay in the user's native/BYO Pi sessions root.

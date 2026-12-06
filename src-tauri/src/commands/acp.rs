@@ -11629,11 +11629,15 @@ pub(crate) fn agent_env_keys(agent_type: AgentType) -> (&'static str, &'static s
         ),
         // Command Code's non-interactive sign-in is the API key it reads from
         // `COMMAND_CODE_API_KEY` ahead of its stored login (see
-        // `acp::command_code`). It talks only to its own service — models from
-        // other providers are declared in its `providers.json`, not in env —
-        // and the model is chosen per session over ACP, so the endpoint and
-        // model slots are inert placeholders that keep the generic cascade off
-        // the OPENAI_* keys, like `KIRO_BASE_URL` / `KIRO_MODEL` above.
+        // `acp::command_code`). It talks only to its own service. Models from
+        // other providers are declared in its `providers.json` — codeg now
+        // WRITES that file's `codeg-*` entries (see
+        // `model_provider_native_config::patch_command_code`), and those
+        // entries store a `"$CODEG_CMD_PROVIDER_KEY"` reference that the CLI
+        // resolves from the launch env, which the same adapter injects at
+        // spawn. The endpoint and model slots here stay inert placeholders
+        // that keep the generic cascade off the OPENAI_* keys, like
+        // `KIRO_BASE_URL` / `KIRO_MODEL` above.
         AgentType::CommandCode => (
             "COMMAND_CODE_BASE_URL",
             crate::acp::command_code::COMMAND_CODE_API_KEY_ENV,
@@ -12730,6 +12734,23 @@ pub(crate) async fn build_runtime_env_for_agent(
                         model_env.as_ref(),
                     )?;
                 }
+                // The native-config agents (OpenClaw, Command Code, MiniMax
+                // Code) have no per-conversation workspace to hang the
+                // projection off, but their projection is a persistent config
+                // patch, so the pre-bind session needs it too — Command
+                // Code's providers.json entry carries a `"$ENV"` reference
+                // the CLI resolves from this launch env, and MiniMax Code's
+                // roster must contain the model the connect replays.
+                if matches!(
+                    agent_type,
+                    AgentType::OpenClaw | AgentType::CommandCode | AgentType::MiniMaxCode
+                ) {
+                    crate::commands::model_provider_native_config::apply_native_config_adapter(
+                        agent_type,
+                        &selection,
+                        &mut runtime_env,
+                    )?;
+                }
             }
         }
     } else if matches!(agent_type, AgentType::Custom(_)) {
@@ -12978,6 +12999,12 @@ pub struct ConnectSelection {
     pub row_id: Option<i32>,
     /// The row's pending composer mode, restored onto the connection.
     pub composer_mode_id: Option<String>,
+    /// The row's shared-catalog selection `(provider_id, model_id)` when its
+    /// model source is `provider`. Agents whose model choice is replayed over
+    /// ACP as a composite `<provider>/<model>` id (Command Code, MiniMax
+    /// Code) turn this into a `model` config value at spawn — see
+    /// `spawn_and_bind_conversation_selection`.
+    pub provider_selection: Option<(String, String)>,
 }
 
 /// Resolve the selection a connect replays (codeg#1179).
@@ -13013,6 +13040,7 @@ pub async fn resolve_connect_selection(
         config_values: client_config_values,
         row_id: None,
         composer_mode_id: None,
+        provider_selection: None,
     };
     let _guard = manager.selection.lock().await;
     match resolve_connect_selection_tx(db, agent_type, conversation_id, session_id, &client).await
@@ -13034,6 +13062,22 @@ async fn resolve_connect_selection_tx(
 ) -> Result<ConnectSelection, crate::db::error::DbError> {
     use crate::db::entities::{automation_run, conversation, work_task};
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, TransactionTrait};
+
+    /// The row's shared-catalog selection, when its model source is `provider`.
+    fn row_provider_selection(row: &conversation::Model) -> Option<(String, String)> {
+        if row.model_source.as_deref() != Some("provider") {
+            return None;
+        }
+        let (Some(provider_id), Some(model_id)) = (
+            row.model_provider_id.as_deref(),
+            row.model_provider_model_id.as_deref(),
+        ) else {
+            return None;
+        };
+        let (provider_id, model_id) = (provider_id.trim(), model_id.trim());
+        (!provider_id.is_empty() && !model_id.is_empty())
+            .then(|| (provider_id.to_string(), model_id.to_string()))
+    }
 
     let agent_str = serde_json::to_value(agent_type)
         .ok()
@@ -13071,6 +13115,7 @@ async fn resolve_connect_selection_tx(
             config_values: stored.config_values,
             row_id: Some(row.id),
             composer_mode_id: stored.composer_mode_id,
+            provider_selection: row_provider_selection(&row),
         });
     }
     // Legacy row: no selection recorded yet.
@@ -13090,6 +13135,7 @@ async fn resolve_connect_selection_tx(
                 config_values: values,
                 row_id: Some(row.id),
                 composer_mode_id: None,
+                provider_selection: row_provider_selection(&row),
             }
         } else {
             ConnectSelection {
@@ -13110,6 +13156,7 @@ async fn resolve_connect_selection_tx(
         } else {
             ConnectSelection {
                 row_id: Some(row.id),
+                provider_selection: row_provider_selection(&row),
                 ..client.clone()
             }
         }
@@ -13199,6 +13246,40 @@ pub(crate) async fn spawn_and_bind_conversation_selection(
         client_config_values,
     )
     .await;
+    // Command Code and MiniMax Code pick the session model over ACP, and
+    // their CLIs advertise catalog-provider models under composite ids built
+    // from the config file the native-config adapter just patched (`codeg-…`
+    // entries). A conversation (or remembered agent) selection therefore has
+    // to surface as the session's `model` config value, or the CLI starts on
+    // whatever its own default is while codeg believes the catalog model is
+    // active. A native pick saved by the composer (`model` already present)
+    // always wins.
+    let mut config_values = selection.config_values.clone();
+    if !config_values.contains_key("model") {
+        let remembered = if selection.provider_selection.is_none() {
+            match agent_setting_service::get_by_agent_type(db, agent_type).await {
+                Ok(setting) => setting
+                    .filter(|setting| setting.model_source == "provider")
+                    .and_then(|setting| {
+                        let (pid, mid) = (setting.catalog_provider_id?, setting.catalog_model_id?);
+                        let (pid, mid) = (pid.trim().to_string(), mid.trim().to_string());
+                        (!pid.is_empty() && !mid.is_empty()).then_some((pid, mid))
+                    }),
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+        if let Some((provider_id, model_id)) =
+            selection.provider_selection.clone().or(remembered)
+        {
+            if let Some(value) = crate::commands::model_provider_native_config::
+                composite_model_value(&agent_type, &provider_id, &model_id)
+            {
+                config_values.insert("model".to_string(), value);
+            }
+        }
+    }
     let connection_id = manager
         .spawn_agent(
             agent_type,
@@ -13208,7 +13289,7 @@ pub(crate) async fn spawn_and_bind_conversation_selection(
             owner_window_label,
             emitter,
             selection.mode_id.clone(),
-            selection.config_values.clone(),
+            config_values,
         )
         .await?;
     // Before returning, so a setter right after connect finds the binding.
@@ -13357,6 +13438,41 @@ mod connect_selection_tests {
         assert_eq!(sel.row_id, Some(conv.id));
         assert_eq!(sel.mode_id, None);
         assert!(sel.config_values.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_legacy_row_with_a_catalog_selection_carries_it_in_provider_selection() {
+        let db = fresh_in_memory_db().await;
+        let folder = seed_folder(&db, "/tmp/codeg-1179-connect-provider").await;
+        let conv =
+            conversation_service::create(&db.conn, folder, AgentType::MiniMaxCode, None, None)
+                .await
+                .unwrap();
+        conversation_service::update_model_selection(
+            &db.conn,
+            conv.id,
+            Some("Prov.Example".to_string()),
+            Some("model-1".to_string()),
+        )
+        .await
+        .unwrap();
+        let manager = ConnectionManager::new();
+        let (mode, vals) = client();
+        let sel = resolve_connect_selection(
+            &db.conn,
+            &manager,
+            AgentType::MiniMaxCode,
+            Some(conv.id),
+            None,
+            mode,
+            vals,
+        )
+        .await;
+        assert_eq!(sel.row_id, Some(conv.id));
+        assert_eq!(
+            sel.provider_selection,
+            Some(("Prov.Example".to_string(), "model-1".to_string()))
+        );
     }
 }
 

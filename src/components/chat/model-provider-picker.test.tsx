@@ -296,6 +296,15 @@ describe("ModelProviderPicker", () => {
       )
     ).toBeInTheDocument()
     expect(updateSelection).not.toHaveBeenCalled()
+    // The restore heals the AGENT-level backend memory too: a pre-bind launch
+    // reads that memory, not this frontend localStorage mirror, so a mirror
+    // that drifted from the backend (reset data, older session) must be
+    // written back or the launch runs with no credentials.
+    expect(rememberAgentSelection).toHaveBeenCalledWith(
+      "claude_code",
+      "anthropic",
+      "claude-opus-4-5"
+    )
   })
 
   it("falls back to the first provider's first model when the remembered choice no longer exists", async () => {
@@ -314,9 +323,19 @@ describe("ModelProviderPicker", () => {
         within(trigger).getByText("anthropic · claude-sonnet-4-5")
       ).toBeInTheDocument()
     })
-    // A fallback default is not a user choice — nothing is saved anywhere.
+    // A fallback default is not a user choice — it is never saved to a
+    // conversation. It is still remembered on the AGENT: a pre-bind session
+    // resolves launch credentials from that memory, so the composer's visible
+    // default must reach it (an agent that refuses `session/new`
+    // unauthenticated otherwise starts with nothing).
     expect(updateSelection).not.toHaveBeenCalled()
-    expect(rememberAgentSelection).not.toHaveBeenCalled()
+    await vi.waitFor(() => {
+      expect(rememberAgentSelection).toHaveBeenCalledWith(
+        "claude_code",
+        "anthropic",
+        "claude-sonnet-4-5"
+      )
+    })
   })
 
   it("seeds a pre-bind composer with no remembered choice to the first provider's first model", async () => {
@@ -332,10 +351,15 @@ describe("ModelProviderPicker", () => {
         within(trigger).getByText("anthropic · claude-sonnet-4-5")
       ).toBeInTheDocument()
     })
-    // Draft-only seed: persisted when the conversation binds, never pushed
-    // to the agent or a conversation on its own.
+    // Draft-only seed for the conversation (persisted when it binds), but the
+    // seed is remembered on the AGENT: a pre-bind session resolves launch
+    // credentials from that memory, never from an unsaved draft.
     expect(updateSelection).not.toHaveBeenCalled()
-    expect(rememberAgentSelection).not.toHaveBeenCalled()
+    expect(rememberAgentSelection).toHaveBeenCalledWith(
+      "claude_code",
+      "anthropic",
+      "claude-sonnet-4-5"
+    )
   })
 
   it("defaults a bound conversation with no selection to the first provider's first model and saves it", async () => {

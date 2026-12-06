@@ -77,6 +77,31 @@ pub fn model_provider_api_types(agent_type: &AgentType) -> Vec<ModelProviderApiT
         ],
         AgentType::CodeBuddy | AgentType::DeepSeek => vec![ModelProviderApiType::OpenAiCompletions],
         AgentType::Antigravity => vec![ModelProviderApiType::GoogleGenerativeAi],
+        // OpenClaw's gateway config (`openclaw.json` models.providers) speaks
+        // exactly the four API families codeg's catalog carries — projected
+        // into the real config file at launch (see
+        // `model_provider_native_config::patch_openclaw`).
+        AgentType::OpenClaw => vec![
+            ModelProviderApiType::OpenAiCompletions,
+            ModelProviderApiType::OpenAiResponses,
+            ModelProviderApiType::AnthropicMessages,
+            ModelProviderApiType::GoogleGenerativeAi,
+        ],
+        // Command Code (providers.json) and MiniMax Code (config.yaml
+        // custom_provider) declare third-party providers in their own config
+        // files, projected at launch by `model_provider_native_config`.
+        // Command Code has no google-generative-ai lane; MiniMax Code does.
+        AgentType::CommandCode => vec![
+            ModelProviderApiType::OpenAiCompletions,
+            ModelProviderApiType::OpenAiResponses,
+            ModelProviderApiType::AnthropicMessages,
+        ],
+        AgentType::MiniMaxCode => vec![
+            ModelProviderApiType::OpenAiCompletions,
+            ModelProviderApiType::OpenAiResponses,
+            ModelProviderApiType::AnthropicMessages,
+            ModelProviderApiType::GoogleGenerativeAi,
+        ],
         // Custom agents are resolved per-definition by
         // [`model_provider_api_types_for_agent`], which consults the stored
         // declaration and codeg's verified contracts
@@ -890,6 +915,18 @@ mod tests {
     fn capability_table_matches_source_card_agents() {
         assert!(model_provider_api_types(&AgentType::OpenCode).len() == 4);
         assert!(model_provider_api_types(&AgentType::Cursor).is_empty());
+        // Native-config adapters: OpenClaw and MiniMax Code cover all four
+        // API families; Command Code has no google-generative-ai lane.
+        assert!(model_provider_api_types(&AgentType::OpenClaw).len() == 4);
+        assert!(model_provider_api_types(&AgentType::MiniMaxCode).len() == 4);
+        assert_eq!(
+            model_provider_api_types(&AgentType::CommandCode),
+            vec![
+                ModelProviderApiType::OpenAiCompletions,
+                ModelProviderApiType::OpenAiResponses,
+                ModelProviderApiType::AnthropicMessages,
+            ]
+        );
     }
 
     /// Custom agents carry no static capability: whether codeg may project a

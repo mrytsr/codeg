@@ -1996,7 +1996,7 @@ interface CodexTomlImportantValues {
   featureResponsesWebsocketsV2: boolean
   featureSkills: boolean
   featureDefaultModeRequestUserInput: boolean
-  serviceTierFast: boolean,
+  serviceTierFast: boolean
   suppressUnstableFeaturesWarning: boolean
 }
 
@@ -2009,7 +2009,7 @@ interface CodexImportantValues {
   supportsWebsockets: boolean
   skills: boolean
   defaultModeRequestUserInput: boolean
-  serviceTierFast: boolean,
+  serviceTierFast: boolean
   suppressUnstableFeaturesWarning: boolean
 }
 
@@ -10048,7 +10048,9 @@ export function AcpAgentSettings() {
                                   {t("codex.enableWebsocket")}
                                 </label>
                                 <Switch
-                                  checked={selectedDraft.codexSupportsWebsockets}
+                                  checked={
+                                    selectedDraft.codexSupportsWebsockets
+                                  }
                                   onCheckedChange={
                                     handleCodexSupportsWebsocketsChange
                                   }
@@ -12566,6 +12568,29 @@ supports_websockets = true`}
                           agent={selectedAgent}
                           onSaved={refreshAgents}
                         />
+                      ) : selectedAgent.agent_type === "command_code" ? (
+                        <CommandCodeConfigPanel
+                          agent={selectedAgent}
+                          saving={Boolean(savingEnv[selectedAgent.agent_type])}
+                          onSave={(env, enabled) =>
+                            persistEnv(
+                              selectedAgent.agent_type,
+                              enabled,
+                              envMapToText(env),
+                              selectedAgent.model_provider_id,
+                              // The key this panel owns, folded into the raw
+                              // editor's draft (mirrors the outer chain
+                              // below), so the enable switch cannot bring
+                              // back a cleared key.
+                              {
+                                [COMMAND_CODE_API_KEY_ENV]:
+                                  env[COMMAND_CODE_API_KEY_ENV],
+                              }
+                            )
+                          }
+                        />
+                      ) : selectedAgent.agent_type === "minimax_code" ? (
+                        <MiniMaxCodeConfigPanel />
                       ) : selectedAgent.agent_type === "pi" ? (
                         <PiConfigPanel
                           agent={selectedAgent}
