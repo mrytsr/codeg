@@ -1004,6 +1004,26 @@ pub fn build_router_with_srn(
             "/delete_commit_message_settings",
             post(handlers::commit_message::delete_commit_message_settings),
         )
+        .route(
+            "/work_task_generate_pr_text",
+            post(handlers::pr_text::work_task_generate_pr_text),
+        )
+        .route(
+            "/work_task_generate_pr_text_cancel",
+            post(handlers::pr_text::work_task_generate_pr_text_cancel),
+        )
+        .route(
+            "/get_pr_text_settings",
+            post(handlers::pr_text::get_pr_text_settings),
+        )
+        .route(
+            "/set_pr_text_settings",
+            post(handlers::pr_text::set_pr_text_settings),
+        )
+        .route(
+            "/delete_pr_text_settings",
+            post(handlers::pr_text::delete_pr_text_settings),
+        )
         .route("/git_fetch_remote", post(handlers::git::git_fetch_remote))
         .route("/git_delete_branch", post(handlers::git::git_delete_branch))
         .route(
@@ -2397,6 +2417,14 @@ pub fn build_router_with_srn(
         .route(
             "/work_task_merge_unqueue",
             post(handlers::work_task::work_task_merge_unqueue),
+        )
+        .route(
+            "/work_task_guide",
+            post(handlers::work_task::work_task_guide),
+        )
+        .route(
+            "/work_task_add_note",
+            post(handlers::work_task::work_task_add_note),
         )
         .route(
             "/work_task_stop_background_wait",

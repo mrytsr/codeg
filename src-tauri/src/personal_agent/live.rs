@@ -20,9 +20,12 @@
 //! **Pushing.** Whatever changes an assistant's records or its sessions
 //! touches it ([`EngineHost::touch`]); a touched assistant's state is pushed
 //! on `personal-agent://bots` at most every 250 ms, and every 10 s while it
-//! is busy, changed or not. A busy state expires 30 s after it was pushed:
-//! a page that stops hearing shows it at rest, not working for ever
-//! (principle 14).
+//! is busy, changed or not. A state that says what the last one sent said
+//! (its times apart) is not sent again until that repush is due: a reply
+//! streaming touches its assistant with every word, and the pages drew the
+//! same state anew four times a second. A busy state expires 30 s after it
+//! was pushed: a page that stops hearing shows it at rest, not working for
+//! ever (principle 14).
 //!
 //! A process that does not run the assistants reads the database only: the
 //! work and the attention, never the activity (`activity_known`).
@@ -58,6 +61,10 @@ use crate::web::event_bridge::emit_event;
 const PUSH_GAP: Duration = Duration::from_millis(250);
 /// A busy assistant is pushed again this often, changed or not.
 pub(super) const BUSY_REPUSH: Duration = Duration::from_secs(10);
+/// A state the same as the last one sent goes out again after this long: the
+/// busy repush, which comes every [`BUSY_REPUSH`] from its own clock, finds
+/// it due (a page's busy state then never goes 30 s unrenewed).
+const RESEND_SAME: Duration = Duration::from_secs(5);
 /// A busy state not renewed for this long is stale.
 const BUSY_TTL_SECS: i64 = 30;
 /// A turn or a piece of work just done shows on the face this long.
@@ -95,6 +102,9 @@ struct HubState {
     /// Tests: pushes computed, and the most computed at once.
     #[cfg(test)]
     pub(super) test_pushes: usize,
+    /// Tests: states sent.
+    #[cfg(test)]
+    test_sent: usize,
     #[cfg(test)]
     test_in_flight: usize,
     #[cfg(test)]
@@ -109,8 +119,10 @@ struct Slot {
     running: bool,
     /// Something changed while it was computed.
     dirty: bool,
-    /// When the last push went out.
+    /// When the last push was computed.
     last_push: Option<Instant>,
+    /// The last state sent, and when: one that says the same is held back.
+    sent: Option<(BotLive, Instant)>,
     /// The last push said busy.
     busy: bool,
     /// A face shown for a while, and till when.
@@ -144,6 +156,12 @@ impl LiveHub {
     pub(super) fn test_counts(&self) -> (usize, usize) {
         let h = self.lock();
         (h.test_pushes, h.test_max_in_flight)
+    }
+
+    /// Tests: states sent (computed and not held back as the same).
+    #[cfg(test)]
+    pub(super) fn test_sent(&self) -> usize {
+        self.lock().test_sent
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HubState> {
@@ -292,17 +310,20 @@ async fn needs_of(
         .or_failed();
     // A card the owner ignored as it stands waits on nobody
     // ([`super::activity_dismiss::card_mark`]): kept apart.
-    let ignored = if open.is_empty() {
-        Default::default()
-    } else {
-        super::activity_dismiss::load(&db.conn).await
-    };
+    let ignored = super::activity_dismiss::load(&db.conn).await;
     let mut ignored_needs = Vec::new();
     let cards: Vec<_> = open
         .into_iter()
         .filter_map(|n| {
             let payload = payload_of(&n.payload);
-            let suggested = payload["why"].as_str() == Some("suggest");
+            // The assistant's own suggestion waits on nobody (5.2): one that
+            // says so (a forge action in its call), or its own proposal of a
+            // dispatch, a follow-up or a message, by its topic — "today"
+            // lists it with the suggestions.
+            let why = payload["why"].as_str().or(payload["call"]["why"].as_str());
+            let suggested = why == Some("suggest")
+                || (n.kind == NoticeKind::Proposal
+                    && n.subject_key.as_deref().is_some_and(|k| k.starts_with("suggest:")));
             let kind = match n.kind {
                 NoticeKind::Proposal if !suggested => "confirm",
                 NoticeKind::Changed if !suggested => "changed",
@@ -312,8 +333,12 @@ async fn needs_of(
                 // The owner's call on an acceptance, or a check to run again
                 // (7.5).
                 NoticeKind::Acceptance => "acceptance",
-                // A forge action to approve, or one in doubt (7.4).
-                NoticeKind::Forge if suggested => return None,
+                // A forge action to approve, or one in doubt (7.4) — a
+                // suggested one only once it is in doubt: approved, it is the
+                // owner's to settle.
+                NoticeKind::Forge if suggested && payload["phase"].as_str() != Some("unknown") => {
+                    return None
+                }
                 NoticeKind::Forge => match payload["phase"].as_str() {
                     Some("approve") => "confirm",
                     Some("unknown") => "uncertain",
@@ -428,7 +453,19 @@ async fn needs_of(
         } else {
             "plan"
         };
-        needs.push(NeedsYou {
+        // Its card, as an [Ignore] on its row answers it — the card as it
+        // stands, so wherever it shows (its copy where the work came from
+        // too) it reads ignored, and waits on nobody. A copy answers to its
+        // card, not one of its own.
+        let card = match data["ask_id"].as_i64().and_then(|v| i32::try_from(v).ok()) {
+            Some(id) => svc::get_notice(&db.conn, id)
+                .await
+                .or_failed()
+                .filter(|n| n.state == NoticeState::Open),
+            None => None,
+        };
+        let own = card.as_ref().filter(|_| !mirror);
+        let need = NeedsYou {
             kind: kind.into(),
             text: first_line(&r.body, LAST_LINE_CHARS),
             since: r.created_at,
@@ -437,12 +474,23 @@ async fn needs_of(
             mirror,
             dispatch_id: if mirror { None } else { dispatch_id },
             forwarded: true,
-            notice_id: None,
+            notice_id: own.map(|n| n.id),
             watch_id: None,
-            phase: None,
+            phase: own.and_then(|n| {
+                let payload = payload_of(&n.payload);
+                payload["phase"]
+                    .as_str()
+                    .or(payload["state"].as_str())
+                    .map(str::to_string)
+            }),
             has_message: false,
-            notice_updated_at: None,
-        });
+            notice_updated_at: own.map(|n| n.updated_at),
+        };
+        if card.is_some_and(|n| ignored.contains(&super::activity_dismiss::card_mark(n.id, n.updated_at))) {
+            ignored_needs.push(need);
+        } else {
+            needs.push(need);
+        }
     }
     for w in hand
         .iter()
@@ -1064,15 +1112,31 @@ impl EngineHost {
         // What waits on the owner now: what is new reaches them (1.13).
         self.reach_needs(&row, &needs).await;
         let busy = live.work == WorkState::Busy;
-        emit_event(
-            &self.emitter,
-            PERSONAL_AGENT_BOTS_EVENT,
-            BotsChange::Live {
-                bot_id: bot,
-                live: Box::new(live),
-            },
-        );
-        // The gap is from what went out.
+        let send = self.live.lock().slots.get(&bot).is_none_or(|s| match &s.sent {
+            Some((last, at)) => !same_but_times(last, &live) || at.elapsed() >= RESEND_SAME,
+            None => true,
+        });
+        if send {
+            {
+                let mut h = self.live.lock();
+                if let Some(s) = h.slots.get_mut(&bot) {
+                    s.sent = Some((live.clone(), Instant::now()));
+                }
+                #[cfg(test)]
+                {
+                    h.test_sent += 1;
+                }
+            }
+            emit_event(
+                &self.emitter,
+                PERSONAL_AGENT_BOTS_EVENT,
+                BotsChange::Live {
+                    bot_id: bot,
+                    live: Box::new(live),
+                },
+            );
+        }
+        // The gap is from what was computed.
         if let Some(s) = self.live.lock().slots.get_mut(&bot) {
             s.busy = busy;
             s.last_push = Some(Instant::now());
@@ -1093,6 +1157,16 @@ impl EngineHost {
             self.touch(bot);
         }
     }
+}
+
+/// Whether two states say the same, their times apart (when each was made,
+/// and when a busy one goes stale).
+fn same_but_times(a: &BotLive, b: &BotLive) -> bool {
+    BotLive {
+        updated_at: b.updated_at,
+        expires_at: b.expires_at,
+        ..a.clone()
+    } == *b
 }
 
 /// How long a group's name may be.

@@ -37,6 +37,8 @@ vi.mock("@/hooks/use-active-project-folder", () => ({
 }))
 vi.mock("@/contexts/workbench-route-context", () => ({
   useWorkbenchRoute: () => ({ setRoute: scene.setRoute }),
+  // Read by `useAuxTabActive`; no route context means the conversation view.
+  useOptionalWorkbenchRoute: () => null,
 }))
 vi.mock("@/stores/app-workspace-store", () => {
   const folders = [
@@ -48,6 +50,8 @@ vi.mock("@/stores/app-workspace-store", () => {
   return { useAppWorkspaceStore: useStore }
 })
 vi.mock("@/lib/api", () => ({
+  // A reviewed local task's card reads its project's forge to word "create PR".
+  folderForgeRemote: vi.fn().mockResolvedValue(null),
   workTaskArchive: vi.fn(),
   workTaskCreate: vi.fn(),
   workTaskDefer: vi.fn(),
@@ -97,6 +101,9 @@ vi.mock("@/components/tasks/task-restart-dialog", () => ({
 }))
 vi.mock("@/components/tasks/task-follow-up-dialog", () => ({
   TaskFollowUpDialog: () => null,
+}))
+vi.mock("@/components/tasks/task-guide-dialog", () => ({
+  TaskGuideDialog: () => null,
 }))
 vi.mock("@/components/tasks/task-schedule-dialog", () => ({
   TaskScheduleDialog: () => null,

@@ -35,6 +35,7 @@ import {
   MessageSquareReply,
   MessageSquareShare,
   MessageSquareText,
+  Navigation,
   Pencil,
   Play,
   RotateCw,
@@ -97,6 +98,8 @@ import {
   type TaskMessageComposerHandle,
 } from "./task-message-composer"
 import { TaskTranscriptDialog } from "./task-transcript-dialog"
+import { canGuideTask, TaskGuideBox } from "./task-guide-box"
+import { hasGuideDraft } from "./task-guide-drafts"
 import {
   canContinueSession,
   TaskRequeueSessionSelect,
@@ -259,6 +262,9 @@ export function TaskDetailSheet({
   // Mirrors the composer's attached-file count so an image-only follow-up (or
   // restart note) still enables the send — the text alone would read as empty.
   const [composerAttachments, setComposerAttachments] = useState(0)
+  /** The guide box ("引导") under the action row of a running task — its own
+   *  disclosure, since a running task never has the follow-up / restart box. */
+  const [guideOpen, setGuideOpen] = useState(false)
   /** Set when the resurrection guard refused a restart — see `submitRestart`. */
   const [restartDuplicate, setRestartDuplicate] =
     useState<DuplicateActiveSource | null>(null)
@@ -398,6 +404,9 @@ export function TaskDetailSheet({
     setComposerOpen(false)
     setComposerText("")
     setComposerAttachments(0)
+    // Guidance typed for this task and not sent yet — its box closed with an
+    // earlier host — opens again with the words.
+    setGuideOpen(hasGuideDraft(taskId))
     setRestartDuplicate(null)
     setIntent(DEFAULT_FOLLOW_UP_INTENT)
     void reload()
@@ -505,10 +514,13 @@ export function TaskDetailSheet({
   }, [task, agentType, conversationSelection])
 
   // The project's forge remote, for an ordinary reviewed task that could be
-  // delivered to a pull request. Read again whenever the sheet opens on one:
-  // what decides it — an account added for the host, a changed `origin` — can
-  // move while the app is open. A task that already knows where it delivers
-  // (its provenance, or a pull request it reached) does not ask.
+  // delivered to a pull request: it only words the button (pull vs merge
+  // request) — the button is offered either way, and the dialog reads the
+  // remote fresh and explains one it cannot deliver to. Read again whenever
+  // the sheet opens on one: an account added for the host or a changed
+  // `origin` can move it while the app is open. A task that already knows
+  // where it delivers (its provenance, or a pull request it reached) does not
+  // ask.
   const remoteFolderId =
     open &&
     task != null &&
@@ -651,14 +663,15 @@ export function TaskDetailSheet({
         })
       }
       // A second way to accept, not a replacement: a task that came from an
-      // issue — or from nowhere, in a project whose `origin` lives on a forge —
-      // can still legitimately be landed locally, so both stay on offer and
+      // issue — or from nowhere, whatever its project's `origin` (the dialog
+      // explains one it cannot deliver to) — can still legitimately be landed
+      // locally, so both stay on offer and
       // the merge keeps the filled slot. Once a delivery opened a pull request
       // the task stayed in review after, the next one pushes into it, and the
       // button says so — beside "complete" too, when the round left nothing
       // new: finishing on that pull request is still the way it lands. A
       // pull-request task's own push back is its primary, above.
-      if (!mustDeliverToPr(task) && canDeliverToPr(task, folderRemote)) {
+      if (!mustDeliverToPr(task) && canDeliverToPr(task)) {
         const into = deliversIntoOpenPr(task)
         zoneActions.push({
           icon: GitPullRequestArrow,
@@ -725,7 +738,17 @@ export function TaskDetailSheet({
         case "queued":
         case "preparing":
         case "running":
-        case "awaiting_input":
+        case "awaiting_input": {
+          // More information or a correction for the live agent, into its
+          // own session (the box below sends) — no cancel and re-queue.
+          const guide: ZoneAction | null = canGuideTask(task)
+            ? {
+                icon: Navigation,
+                label: t("actionGuide"),
+                expanded: guideOpen,
+                onClick: () => setGuideOpen((v) => !v),
+              }
+            : null
           // The card's swap (see `buildTaskActions`): answering leads, and it
           // opens this sheet's own session viewer, stacked over it, where the
           // pending prompt is pinned. Cancel holds the right edge as the
@@ -737,6 +760,7 @@ export function TaskDetailSheet({
               filled: true,
               onClick: () => setSessionOpen(true),
             })
+            if (guide) zoneActions.push(guide)
             zoneActions.push({
               icon: Ban,
               label: t("actionCancelTask"),
@@ -751,7 +775,9 @@ export function TaskDetailSheet({
             filled: true,
             onClick: () => onCancel(task),
           })
+          if (guide) zoneActions.push(guide)
           break
+        }
         case "merging":
           break
         // The two restarts open the note box rather than firing: the send
@@ -1080,7 +1106,10 @@ export function TaskDetailSheet({
                   the shape never does. The primary grows to fill the row, so
                   a single-action status reads as a deliberate call to action
                   rather than a lone button afloat in the drawer. */}
-              {zoneActions.length > 0 ? (
+              {/* Kept while the guide box is open: the task moving on (a merge
+                  with no actions of its own, say) must not take the text
+                  being written with it. */}
+              {zoneActions.length > 0 || guideOpen ? (
                 <section
                   className={cn(
                     "flex flex-col gap-3 rounded-xl border p-3",
@@ -1332,6 +1361,19 @@ export function TaskDetailSheet({
                         </Button>
                       </div>
                     </div>
+                  ) : null}
+
+                  {/* Not tied to the running state: should the task move on
+                      while the user writes, the box stays with the text and
+                      offers the send the task takes now (`GuideMode`). */}
+                  {guideOpen ? (
+                    <TaskGuideBox
+                      task={task}
+                      agentType={convAgentType}
+                      autoFocus
+                      onSent={() => setGuideOpen(false)}
+                      onDismiss={() => setGuideOpen(false)}
+                    />
                   ) : null}
                 </section>
               ) : null}
@@ -2011,6 +2053,7 @@ const EVENT_KIND_KEYS = {
   background_wait: "eventBackgroundWait",
   background_wait_end: "eventBackgroundWaitEnd",
   user_action: "eventUserAction",
+  guide: "eventGuide",
   diff_stat: "eventDiffStat",
   forge_writeback: "eventForgeWriteback",
   forge_writeback_failed: "eventForgeWritebackFailed",
@@ -2078,8 +2121,15 @@ function TimelineRow({ event }: { event: WorkTaskEvent }) {
   // auto-processing, and which trigger woke it.
   const rawAuto = event.kind === "created" ? event.payload?.auto : undefined
   const autoTrigger = typeof rawAuto === "string" ? rawAuto : null
+  // Guidance an assistant sent the work it dispatched, not the user's own.
   const label =
-    autoTrigger != null ? t("eventCreatedAuto") : key ? t(key) : event.kind
+    autoTrigger != null
+      ? t("eventCreatedAuto")
+      : event.kind === "guide" && event.actor === "assistant"
+        ? t("eventGuideAssistant")
+        : key
+          ? t(key)
+          : event.kind
   const detail =
     autoTrigger != null
       ? autoTrigger in AUTO_TRIGGER_KEYS
@@ -2237,9 +2287,13 @@ function timelineDetail(event: WorkTaskEvent): string | null {
           .join(" · ") || null
       )
     }
+    case "guide":
+      return str("text")
     case "user_action": {
       const action = str("action")
-      const feedback = str("feedback")
+      // A follow-up's words, or a note added for the next run.
+      const feedback =
+        str("feedback") ?? (action === "note" ? str("note") : null)
       return [action, feedback].filter(Boolean).join(": ") || null
     }
     case "diff_stat": {

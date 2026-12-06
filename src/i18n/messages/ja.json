@@ -2118,6 +2118,59 @@
       "loadFailed": "設定を読み込めませんでした"
     }
   },
+  "PrTextGeneration": {
+    "generate": "プルリクエストのタイトルと説明を生成",
+    "generateMr": "マージリクエストのタイトルと説明を生成",
+    "stop": "生成を停止（{seconds} 秒）",
+    "unavailable": "現在は利用できません",
+    "settings": "タイトルと説明の生成設定",
+    "replaceConfirm": "入力した内容を生成したタイトルと説明で置き換えますか？",
+    "replace": "置き換える",
+    "generatedBy": "{agent} が作成",
+    "notes": {
+      "commentsUnavailable": "issue のコメントを読み取れませんでした",
+      "diffTrimmed": "diff は収まるよう短縮されました",
+      "contextTrimmed": "一部のコメントやラウンドを省略しました"
+    },
+    "toasts": {
+      "failed": "タイトルと説明を生成できませんでした",
+      "openSettings": "設定"
+    },
+    "errors": {
+      "noChanges": "説明する変更がありません。",
+      "noAgent": "書けるエージェントがありません。生成設定で選択してください。",
+      "emptyAnswer": "エージェントの回答にタイトルがありませんでした。",
+      "cancelled": "生成を停止しました。",
+      "notInReview": "タスクはもうレビュー中ではありません。",
+      "ranAgain": "このダイアログを開いた後にタスクが再実行されました。閉じてから開き直してください。",
+      "worktreeGone": "タスクのワークツリーがないため、変更を読み取れません。"
+    },
+    "dialog": {
+      "title": "プルリクエストのテキスト生成",
+      "description": "タスクの納品ダイアログの生成ボタンは、タスク、元の issue、各ラウンドの経過と変更内容から、エージェントにプルリクエストのタイトルと説明を書かせます。セッション一覧に表示されない別セッションで実行され、公開前に結果を確認できます。",
+      "scope": "範囲",
+      "scopeGlobal": "すべてのフォルダー（グローバル既定）",
+      "scopeGlobalHint": "個別の設定がないフォルダーはこのグローバル既定を使います。",
+      "source": "構成",
+      "sourceGlobal": "グローバル既定",
+      "sourceCustom": "カスタム",
+      "sourceGlobalFollow": "グローバル設定に従います。そちらの変更は自動で反映されます。",
+      "sourceCustomHint": "このフォルダー独自の設定を保存し、グローバル既定には従わなくなります。",
+      "pinAgent": "特定のエージェントを使う",
+      "pinAgentHint": "このエージェントが下のオプションですべてのタイトルと説明を書きます。",
+      "followSessionHint": "オフ：タスクを実行したエージェントが同じオプションで書きます。なければフォルダーの既定エージェント。",
+      "includeIssueComments": "issue のコメントを読む",
+      "includeIssueCommentsHint": "issue から作られたタスクでは、タスクのアカウントで forge から最新のコメントも読み取ります。",
+      "autoGenerate": "ダイアログを開いたときに生成",
+      "autoGenerateHint": "プルリクエストを開く納品ダイアログが説明空欄で開いたら、すぐにタイトルと説明を書きます。",
+      "instructions": "指示",
+      "instructionsHint": "すべてのリクエストに追加され、組み込みのルール（リポジトリのテンプレートに従うなど）より優先されます。",
+      "instructionsPlaceholder": "例：日本語で書く。タイトルにチケット番号を入れる。移行手順を列挙する。",
+      "save": "保存",
+      "cancel": "キャンセル",
+      "loadFailed": "設定を読み込めませんでした"
+    }
+  },
   "MergePage": {
     "title": "コンフリクトの解決",
     "invalidFolderId": "無効なフォルダID",
@@ -2450,7 +2503,7 @@
       "noActiveSessionHint": "セッションを開くか新しく作成すると、その詳細・プラン・メッセージがここに表示されます。",
       "draftTitle": "新しいセッション",
       "draftWaiting": "最初のメッセージを待っています",
-      "draftHint": "最初のメッセージを送信すると、セッション ID、エージェントのプラン、メッセージナビがここに表示されます。",
+      "draftHint": "最初のメッセージを送信すると、セッション ID、エージェントのプラン、メッセージナビがここに表示され、セッションについて質問もできるようになります。",
       "title": "セッション詳細",
       "subtitle": "セッションのメタデータとトークン使用量",
       "fieldTitle": "タイトル",
@@ -2496,8 +2549,10 @@
       "converted": "通常の会話に変換しました",
       "convertFailed": "通常の会話に変換できませんでした",
       "drawerTitle": "質問の会話",
-      "drawerDescription": "この会話の選択内容から始めた質問の会話",
-      "pendingFirstMessage": "質問はエージェントの準備ができ次第送信されます。もう一度操作すると破棄されます。"
+      "drawerDescription": "この会話について質問する会話",
+      "pendingFirstMessage": "質問はエージェントの準備ができ次第送信されます。もう一度操作すると破棄されます。",
+      "askThis": "このセッションについて質問…",
+      "askThisPlaceholder": "このセッションについて質問…"
     },
     "checkConversations": {
       "title": "確認会話",
@@ -6481,6 +6536,35 @@
     "actionRespondHint": "会話を開いて、エージェントの権限リクエスト・質問・計画の承認に対応します",
     "actionStopBackgroundWait": "待機をやめる",
     "actionStopBackgroundWaitHint": "バックグラウンド作業を待たずに今すぐタスクを確定します。実行中の作業は停止されます",
+    "actionGuide": "ガイド",
+    "actionGuideHint": "タスクを止めずに、実行中の agent へ情報の追加や軌道修正を送ります",
+    "guideDialogDescription": "タスク自身のセッションにすぐ届けます。agent が現在のターンで受け取れればそのまま差し込み、そうでなければ現在のターンを中断して新しいターンとして送ります。タスクは実行を続けます。",
+    "guidePlaceholder": "情報を追加、または方向を修正…",
+    "guideSentSteered": "agent の現在のターンに届きました",
+    "guideSentNewTurn": "新しいターンとして agent に送りました。タスクは実行を続けます",
+    "guideStateOtherRun": "タスクはすでに新しい実行を始めています。このガイドは前の実行に向けて書かれたものです。現在の実行に送りますか？",
+    "guideStateStarting": "タスクが新しい実行を開始しています。少し待ってから送ってください。入力内容は保持されています。",
+    "guideStateWaiting": "タスクは再キューされ、まだ開始していません。このガイドは追加のメモとして次の実行に渡されます。",
+    "guideStateReview": "agent はこのターンを終え、タスクはレビュー待ちになりました。このガイドを追加指示として送れます。",
+    "guideStateMergeQueued": "タスクはレビュー待ちで、マージ待ちに入っています。追加指示を送るには、先にマージ待ちを取り消してください。",
+    "guideStateMerging": "タスクはマージ中のため、今は送れません。入力内容は保持されています。",
+    "guideStateFailed": "タスクは失敗しました。このガイドを再試行のメモとして送れます。",
+    "guideStateCanceled": "タスクはキャンセルされました。このガイドを再キューのメモとして送れます。",
+    "guideStateDone": "タスクは完了したため、ガイドはもう届きません。入力内容は保持されています。コピーして別の用途に使えます。",
+    "guideStateArchived": "タスクはアーカイブされたため、ガイドはもう届きません。入力内容は保持されています。コピーして別の用途に使えます。",
+    "guideStateGone": "タスクはもうボードにないため、ガイドは届きません。入力内容は保持されています。コピーして別の用途に使えます。",
+    "guideSendCurrentRun": "現在の実行に送る",
+    "guideSendNote": "次の実行に追加",
+    "guideSendFollowUp": "追加指示として送る",
+    "guideSendRetry": "再試行として送る",
+    "guideSendRequeue": "再キューとして送る",
+    "guideSentFollowUp": "追加指示として送りました",
+    "guideSentRetry": "再試行として送りました",
+    "guideSentRequeue": "再キューしました。ガイドは次の実行に渡されます",
+    "guideSentNote": "次の実行のメモに追加しました",
+    "guideCopy": "内容をコピー",
+    "guideCopied": "コピーしました",
+    "guideClose": "閉じる",
     "awaitingInputHint": "エージェントは一時停止し、権限リクエストへの対応、質問への回答、または計画の承認を待っています。会話で応答すると、タスクは自動的に再開します。",
     "actionRetry": "再試行",
     "actionRequeue": "再キュー",
@@ -6569,6 +6653,7 @@
     "phaseReturn": "追加指示",
     "phaseMerge": "マージ",
     "phaseCompact": "コンテキスト圧縮",
+    "phaseGuide": "ガイド",
     "titleLabel": "タイトル",
     "titlePlaceholder": "何をしますか？",
     "promptLabel": "タスクの説明",
@@ -6724,6 +6809,8 @@
     "eventContextCompact": "コンテキスト圧縮",
     "eventBackgroundWait": "バックグラウンド作業を待機",
     "eventBackgroundWaitEnd": "バックグラウンド待機を終了",
+    "eventGuide": "ガイド",
+    "eventGuideAssistant": "アシスタントのガイド",
     "eventUserAction": "ユーザー操作",
     "eventDiffStat": "変更スナップショット",
     "eventForgeWriteback": "項目にコメント済み",
@@ -6749,10 +6836,27 @@
     "deliverPrClosesFixed": "このタスクの最初のデリバリーで確定済みです。変更するには、フォージ上でプルリクエストの説明を編集してください。",
     "deliverPrClosesFixedMr": "このタスクの最初のデリバリーで確定済みです。変更するには、フォージ上でマージリクエストの説明を編集してください。",
     "deliverPrRemoteLoading": "プロジェクトのリモートを読み込んでいます…",
-    "deliverPrRemoteFailed": "プロジェクトのリモートを読み込めませんでした。しばらくしてからもう一度お試しください。",
-    "deliverPrRemoteUnsupported": "このプロジェクトの origin は GitHub・GitLab・Gitea のいずれでもないため、プルリクエストを作成できません。",
+    "deliverPrRemoteMissingDescription": "このプロジェクトにはまだ origin リモートがないため、プルリクエストを作成できません。",
+    "deliverPrRemoteUnsupportedDescription": "このプロジェクトの origin は {host} にあり、codeg はそれを GitHub・GitLab・Gitea として認識できないため、プルリクエストを作成できません。",
+    "deliverPrRemoteFailedDescription": "プロジェクトのリモートを読み込めなかったため、まだプルリクエストを作成できません。",
+    "deliverPrRemoteStepAddOrigin": "プロジェクトのフォルダーで origin を追加します：",
+    "deliverPrRemoteSetUrlHint": "origin が既にあり別の場所を指している場合は",
+    "deliverPrRemoteStepAddAccount": "{host} がセルフホストの GitHub・GitLab・Gitea なら、「バージョン管理」設定でアカウントを追加します。",
+    "deliverPrRemoteStepCheckGit": "プロジェクトのフォルダーがあり、git が使えることを確認します。",
+    "deliverPrRemoteStepRecheck": "ここに戻ると自動で再確認されます。「もう一度確認」を押しても構いません。",
+    "deliverPrRemoteOpenSettings": "バージョン管理の設定を開く",
+    "deliverPrRemoteUrlPlaceholder": "リポジトリURL",
+    "deliverPrRemoteChecking": "確認中…",
+    "deliverPrRemoteCopy": "「{command}」をコピー",
+    "deliverPrClose": "閉じる",
+    "deliverPrRemoteRecheck": "もう一度確認",
     "deliverPrTitleLabel": "プルリクエストのタイトル",
     "deliverPrTitleLabelMr": "マージリクエストのタイトル",
+    "deliverPrBodyLabel": "プルリクエストの説明",
+    "deliverPrBodyLabelMr": "マージリクエストの説明",
+    "deliverPrBodyPlaceholder": "何を、なぜ変更し、どう検証したか。空のままにすると codeg が追加する参照だけになります。",
+    "deliverPrBodyPreview": "説明全体をプレビュー",
+    "deliverPrBodyPreviewMr": "説明全体をプレビュー",
     "deliverPrDraft": "ドラフトとして作成",
     "deliverPrMarkDone": "デリバリー後にタスクを完了にする",
     "deliverPrKeepOpenHint": "タスクはレビュー待ちのまま残ります。追加指示のあと再度デリバリーすると、同じプルリクエストにプッシュされます。",
@@ -10369,7 +10473,7 @@
       "taskNotStarted": "このタスクはまだ始まっていません。始まるとここに会話が表示されます。",
       "taskGone": "このタスクが見つかりません。削除された可能性があります。",
       "retry": "再試行",
-      "handTo": "{name}に任せる",
+      "handTo": "アシスタントに任せる",
       "viewSession": "セッションを見る",
       "merge": "マージ",
       "mergeTo": "{base} にマージ",
@@ -10379,8 +10483,8 @@
       "mergeMr": "MR をマージ",
       "openPr": "PR を開く",
       "openMr": "MR を開く",
-      "nudge": "もう一度聞く",
-      "rehand": "{name}にもう一度任せる",
+      "nudge": "進捗を催促",
+      "rehand": "アシスタントにもう一度任せる",
       "toast": {
         "retried": "やり直しました",
         "handed": "{name}に任せました",
@@ -11392,7 +11496,9 @@
       "resent": "再送信済み",
       "merged": "進行中の返信に取り込まれました",
       "received": "受け取り済み",
-      "mentioned": "「{keyword}」と言いました — リマインダー：{text}"
+      "mentioned": "「{keyword}」と言いました — リマインダー：{text}",
+      "showMore": "もっと見る",
+      "showLess": "折りたたむ"
     },
     "quote": {
       "you": "あなた",
@@ -11469,6 +11575,9 @@
     },
     "dispatchCard": {
       "continue": "続き：{title}",
+      "guidedSteered": "ガイド済み（実行中のターンに追加）：{title}",
+      "guidedNewTurn": "ガイド済み（中断して次のターンとして送信）：{title}",
+      "guidedRunNote": "実行時のメモとして保存：{title}",
       "notSent": "送信されませんでした",
       "more": "ほか {count} 件",
       "doneWhen": "完了条件",
@@ -11477,7 +11586,8 @@
       "ownerWords": "オーナーの言葉",
       "notes": "補足",
       "handoffPending": "要件が更新されました · 送信待ち",
-      "staleResult": "以前の要件で完了"
+      "staleResult": "以前の要件で完了",
+      "followupText": "フォローアップ内容"
     },
     "event": {
       "acceptanceEvidence": "検収の根拠",
@@ -11502,6 +11612,12 @@
         "failed": "自動再試行に失敗しました：{error}",
         "asked": "再試行するかあなたに確認しました",
         "exhausted": "すでに {max} 回再試行しました。判断はあなたに任せます"
+      },
+      "line": {
+        "report": "作業報告：{title}",
+        "check": "検収の確認：{title}",
+        "checkRound": "検収の確認 · {round} 回目：{title}",
+        "accepted": "検収：{verdict}"
       }
     },
     "overview": {
@@ -11651,7 +11767,7 @@
       "from": "<peer></peer> からのメッセージ",
       "sentToName": "{name} にメッセージを送信",
       "fromName": "{name} からのメッセージ",
-      "exchanged": "{names} と {count} 件のやり取り",
+      "exchanged": "<names></names> と {count} 件のやり取り",
       "state": {
         "stopped": "取り消し済み",
         "looped": "堂々巡りで停止",
@@ -12208,8 +12324,45 @@
       "queued": "マージ待ち",
       "routineRunning": "実行中",
       "routineLast": "前回：{outcome}",
-      "fold": "詳細を閉じる",
-      "unfold": "詳細を表示",
+      "routineKind": "ルーティン",
+      "routineOn": "有効",
+      "routineRecent": "直近 {count} 回",
+      "routineWhat": "内容",
+      "more": "その他の操作",
+      "act": {
+        "stopWork": "作業を停止",
+        "undoDone": "完了を取り消す",
+        "undoChange": "変更を取り消す",
+        "runNow": "今すぐ実行",
+        "pauseRoutine": "ルーティンを一時停止",
+        "resumeRoutine": "ルーティンを再開",
+        "deleteRoutine": "ルーティンを削除"
+      },
+      "openWhat": {
+        "task": "ボードのタスク",
+        "session": "該当のセッション",
+        "work": "作業セッション",
+        "message": "元のメッセージ",
+        "assistant": "アシスタントとの会話",
+        "routine": "ルーティンを編集"
+      },
+      "kindTask": "ToDo タスク",
+      "views": {
+        "check": "検収の経過",
+        "reminder": "リマインダーカード",
+        "pr": "PR のページ",
+        "mr": "MR のページ"
+      },
+      "detailsWhat": {
+        "work": "作業の詳細",
+        "matter": "案件の詳細",
+        "runs": "実行履歴",
+        "other": "詳細"
+      },
+      "detailsRan": "実行",
+      "detailsError": "エラー",
+      "detailsMatter": "案件の内容",
+      "detailsOnDone": "完了したら",
       "viewReminder": "リマインダーを見る",
       "viewCheck": "検収セッションを見る",
       "openTask": "タスクを開く",
@@ -12245,8 +12398,8 @@
         "review_slow": "レビュー待ち {days} 日"
       },
       "stop": {
-        "task": "停止",
-        "turn": "{name}のこのターンを停止"
+        "task": "作業を停止",
+        "turn": "このターンを停止"
       },
       "ask": {
         "approvePlan": "計画を承認",
@@ -12263,7 +12416,10 @@
       "back": {
         "line": "アクティビティから · あと {count} 件があなたを待っています",
         "go": "アクティビティに戻る"
-      }
+      },
+      "ignored": "無視済み",
+      "showActions": "ボタンを表示",
+      "hideActions": "ボタンを隠す"
     },
     "today": {
       "title": "今日",
@@ -12612,10 +12768,7 @@
       "look": "確認する",
       "again": "もう一度実行",
       "letBe": "そのままにする",
-      "open": "{site} で見る",
-      "ignored": "無視済み",
-      "showActions": "ボタンを表示",
-      "hideActions": "ボタンを隠す"
+      "open": "{site} で見る"
     },
     "pr": {
       "event": {
@@ -13277,18 +13430,18 @@
     },
     "matter": {
       "act": {
-        "done": "完了",
+        "done": "完了にする",
         "doneThis": "今回は完了",
         "doneEarly": "前倒しで完了",
         "skipThis": "今回はスキップ",
         "merged": "マージ済み",
         "ack": "了解",
-        "snooze": "延期",
+        "snooze": "後で通知",
         "setTime": "時間を設定",
         "in15m": "15 分後",
         "in1h": "1 時間後",
         "tomorrow": "明日の午前",
-        "handOver": "{name}に任せる",
+        "handOver": "アシスタントに任せる",
         "answer": "回答する",
         "drop": "不要",
         "stop": "今後は知らせない",

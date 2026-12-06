@@ -25714,7 +25714,7 @@ wire_api = "chat"
                 "hermes-agent",
             ),
             (
-                &["@xai-official/grok@1.0.98", "@xai-official/grok"][..],
+                &["@xai-official/grok@1.0.104", "@xai-official/grok"][..],
                 "@xai-official/grok",
             ),
         ] {
@@ -25739,7 +25739,7 @@ wire_api = "chat"
             assert!(npm_run_scripts_args(spec).is_empty(), "{spec}");
         }
         // Grok's postinstall downloads nothing and leaves no runtime to check.
-        assert!(!npm_package_bootstraps_runtime("@xai-official/grok@1.0.98"));
+        assert!(!npm_package_bootstraps_runtime("@xai-official/grok@1.0.104"));
         assert_eq!(
             hermes_npx_argv("hermes-agent@0.23.6", &["acp", "--setup"]),
             [
@@ -26472,7 +26472,7 @@ model = "gpt"
         // whose postinstall codeg also runs but which downloads nothing.
         for other in [
             "@zed-industries/claude-code-acp",
-            "@xai-official/grok@1.0.98",
+            "@xai-official/grok@1.0.104",
         ] {
             let other = annotate_npm_bootstrap_failure(other, download());
             assert!(!other.to_string().contains("HTTP(S)_PROXY"));

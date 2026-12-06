@@ -675,6 +675,45 @@ pub async fn work_task_stop_background_wait_core(id: i32) -> Result<(), DbError>
         .map_err(DbError::Validation)
 }
 
+/// Send guidance ("引导") to a running task's agent, into its own live
+/// session, at once: into the running turn where the agent can take it, else
+/// as a new turn — the running one stopped for it. The run carries on either
+/// way, with no cancel and re-queue. `blocks` are out-of-band attachments
+/// (images, pasted bytes) riding beside `text`. Returns how it was delivered.
+///
+/// `expect_run_seq`: the run the user wrote it for — a task run again since
+/// is refused, never guided with words meant for an earlier run.
+pub async fn work_task_guide_core(
+    id: i32,
+    text: String,
+    blocks: Vec<serde_json::Value>,
+    expect_run_seq: Option<i32>,
+) -> Result<crate::work_task::GuideDelivery, DbError> {
+    // Detached, so a caller that goes away (an HTTP client disconnecting)
+    // cannot cut a guidance off halfway — between stopping the agent's turn,
+    // or taking a held run's wait, and sending the turn that follows.
+    let engine = engine()?;
+    tokio::spawn(async move { engine.guide(id, text, blocks, expect_run_seq).await })
+        .await
+        .map_err(|e| DbError::Validation(format!("guidance task failed: {e}")))?
+        .map_err(DbError::Validation)
+}
+
+/// Add a note for the next run of a task waiting to run again (to do, or
+/// queued) — guidance that found the run already over and the task
+/// re-queued. The next launch gives it to the agent after the note the task
+/// was re-queued with.
+pub async fn work_task_add_note_core(
+    id: i32,
+    text: String,
+    blocks: Vec<serde_json::Value>,
+) -> Result<(), DbError> {
+    engine()?
+        .add_run_note(id, text, blocks)
+        .await
+        .map_err(DbError::Validation)
+}
+
 /// Dispatch the merge generation: the agent lands the task in its session and
 /// the outcome rides the `task://changed` events (merging → done, or back to
 /// review with a readable error). This awaits only the dispatch (validation +
@@ -750,6 +789,11 @@ pub async fn work_task_merge_unqueue_core(
 /// `commit_message` commits what the agent left uncommitted in the worktree
 /// (see [`work_task_uncommitted_files_core`]) before the push; `None` refuses
 /// a dirty worktree, which is what every client did before the choice existed.
+///
+/// `pr_body` is the description the user approved in the delivery dialog; the
+/// engine puts its own closing references and provenance line after it. `None`
+/// (or blank) opens the pull request with the fixed body every delivery had
+/// before the field existed.
 #[allow(clippy::too_many_arguments)]
 pub async fn work_task_deliver_pr_core(
     id: i32,
@@ -760,12 +804,16 @@ pub async fn work_task_deliver_pr_core(
     closes: Option<Vec<i64>>,
     commit_message: Option<String>,
     expect_run_seq: Option<i32>,
+    pr_body: Option<String>,
 ) -> Result<String, DbError> {
     engine()?
         .deliver_pr_seen(
             id,
             expect_run_seq,
-            pr_title,
+            crate::work_task::engine::PrText {
+                title: pr_title,
+                body: pr_body,
+            },
             draft,
             delete_worktree,
             mark_done.unwrap_or(true),
@@ -1251,6 +1299,27 @@ pub async fn work_task_stop_background_wait(id: i32) -> Result<(), DbError> {
 
 #[cfg(feature = "tauri-runtime")]
 #[cfg_attr(feature = "tauri-runtime", tauri::command)]
+pub async fn work_task_guide(
+    id: i32,
+    text: String,
+    blocks: Option<Vec<serde_json::Value>>,
+    expect_run_seq: Option<i32>,
+) -> Result<crate::work_task::GuideDelivery, DbError> {
+    work_task_guide_core(id, text, blocks.unwrap_or_default(), expect_run_seq).await
+}
+
+#[cfg(feature = "tauri-runtime")]
+#[cfg_attr(feature = "tauri-runtime", tauri::command)]
+pub async fn work_task_add_note(
+    id: i32,
+    text: String,
+    blocks: Option<Vec<serde_json::Value>>,
+) -> Result<(), DbError> {
+    work_task_add_note_core(id, text, blocks.unwrap_or_default()).await
+}
+
+#[cfg(feature = "tauri-runtime")]
+#[cfg_attr(feature = "tauri-runtime", tauri::command)]
 pub async fn work_task_merge(
     id: i32,
     message: Option<String>,
@@ -1283,6 +1352,7 @@ pub async fn work_task_deliver_pr(
     closes: Option<Vec<i64>>,
     commit_message: Option<String>,
     expect_run_seq: Option<i32>,
+    pr_body: Option<String>,
 ) -> Result<String, DbError> {
     work_task_deliver_pr_core(
         id,
@@ -1293,6 +1363,7 @@ pub async fn work_task_deliver_pr(
         closes,
         commit_message,
         expect_run_seq,
+        pr_body,
     )
     .await
 }

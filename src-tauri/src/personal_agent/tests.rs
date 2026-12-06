@@ -5199,6 +5199,71 @@ async fn work_a_turn_hands_out_keeps_its_place_and_the_reply_every_run() {
     }
 }
 
+/// What a turn writes while it runs says where in it (turn order): its
+/// reply names itself; a card a tool call writes is at the tool's step; a
+/// row written halfway through a run ends the run there, so what the turn
+/// says next is a run after it; a question in the bubble cuts nothing. A
+/// row from before the turn says nothing, and every place stays as the
+/// reply settles.
+#[tokio::test]
+async fn rows_written_in_a_turn_say_where_in_it() {
+    let (primary, _tmp) = configured().await;
+    role_assistant(&primary, "Coder", true).await;
+    let p = primary.bot().await;
+    let seg = open_segment(&primary).await;
+    let (mut rx, state) = live_connection(&primary, seg, "pa-ord").await;
+    primary
+        .send_owner_message("hand X out".into(), Vec::new(), None)
+        .await
+        .unwrap();
+    primary.pump().await;
+    let (_, token) = take_prompt(&mut rx);
+    start_prompt(&state, Some(&token)).await;
+    emit(&primary, &state, "pa-ord", text("I'll hand X out."), true).await;
+    emit(&primary, &state, "pa-ord", tool("t1", "dispatch"), true).await;
+    let made = call(
+        &primary,
+        "dispatch",
+        json!({ "mode": "chat", "title": "Research X", "notes": "Find out X." }),
+    )
+    .await;
+    assert!(made.ok, "{}", made.text);
+    emit(&primary, &state, "pa-ord", text("Half of it"), true).await;
+    let mut asked = NewRow::new(TimelineKind::Question, "Which?");
+    primary.place_in_turn(&mut asked).await;
+    let mut news = NewRow::new(TimelineKind::Notice, "news");
+    primary.place_in_turn(&mut news).await;
+    let news = primary.push_row(news).await.expect("the card");
+    emit(&primary, &state, "pa-ord", text("The rest."), true).await;
+    emit(&primary, &state, "pa-ord", turn_complete("end_turn"), true).await;
+    let card = rows_of(&primary, p, TimelineKind::Dispatch).await.remove(0);
+    let reply = reply_of(&primary, card.batch_id.expect("in the delivery")).await;
+    assert_eq!(reply.turn_reply_id, Some(reply.id));
+    assert_eq!(reply.turn_step, None);
+    assert_eq!((card.turn_reply_id, card.turn_step), (Some(reply.id), Some(2)));
+    // The question: at the run's step, the run left open.
+    let at = asked.turn_at.expect("in the turn");
+    assert_eq!((at.reply, at.n), (reply.id, 3));
+    let news = svc::get_row(&primary.db.conn, news.id).await.unwrap().unwrap();
+    assert_eq!((news.turn_reply_id, news.turn_step), (Some(reply.id), Some(3)));
+    assert_eq!(
+        data_of(&reply)["texts"],
+        json!([
+            { "n": 1, "text": "I'll hand X out." },
+            { "n": 3, "text": "Half of it" },
+            { "n": 4, "text": "The rest." },
+        ])
+    );
+    let row = svc::to_row(reply.clone());
+    assert!(row.ordered && row.turn_at.is_none());
+    let row = svc::to_row(news);
+    assert!(!row.ordered);
+    assert_eq!(row.turn_at.map(|t| (t.reply, t.n)), Some((reply.id, 3)));
+    let owner = rows_of(&primary, p, TimelineKind::Owner).await.remove(0);
+    assert_eq!((owner.turn_reply_id, owner.turn_step), (None, None));
+    assert!(svc::to_row(owner).turn_at.is_none());
+}
+
 #[test]
 fn what_the_assistant_reads_back_keeps_no_process_talk() {
     let reply = super::tools::without_process_talk(json!({
@@ -5303,6 +5368,35 @@ async fn a_message_wakes_its_receiver_and_its_answer_closes_the_wait() {
         svc::list_items(&worker.db.conn, w, &[ItemStatus::Waiting], 10).await.unwrap().is_empty(),
         "an answer that wants none leaves the replier nothing to wait for"
     );
+}
+
+/// An answer that wants none is not answered with an acknowledgement: it
+/// would only wake whoever wrote it with nothing to do. A question back on
+/// it goes, as does new work in a message of its own.
+#[tokio::test]
+async fn an_answer_that_wants_none_is_not_acknowledged() {
+    let (host, w, _tmp) = hosted().await;
+    let primary = host.primary();
+    let worker = host.engine_for(Some(w)).await.unwrap();
+    let p = primary.bot().await;
+    let id = sent_id(&say(&primary, json!({ "to": w.to_string(), "text": "Add the test page." })).await);
+    let done = sent_id(&say(&worker, json!({ "reply_to": format!("m{id}"), "text": "Done: /time-test, task #30." })).await);
+    assert!(!message(&primary, done).await.wants_reply);
+    let woken = pending_message_events(&primary, w).await.len();
+    let lines = rows_of(&primary, p, TimelineKind::Exchange).await.len();
+    // "Noted, the owner decides on merging": refused, nothing sent.
+    let ack = say(&primary, json!({ "reply_to": format!("m{done}"), "text": "Noted; the owner decides on merging." })).await;
+    assert!(!ack.ok, "an acknowledgement is refused");
+    assert!(ack.text.contains(&format!("m{done}")) && ack.text.contains("wants no answer"), "{}", ack.text);
+    let ack = say(&primary, json!({ "reply_to": format!("m{done}"), "text": "Received.", "wants_reply": false })).await;
+    assert!(!ack.ok, "said outright, too");
+    assert_eq!(pending_message_events(&primary, w).await.len(), woken, "the worker is not woken");
+    assert_eq!(rows_of(&primary, p, TimelineKind::Exchange).await.len(), lines, "no line");
+    // A question back on it goes.
+    let q = sent_id(
+        &say(&primary, json!({ "reply_to": format!("m{done}"), "text": "Which commit?", "wants_reply": true })).await,
+    );
+    assert!(message(&primary, q).await.wants_reply);
 }
 
 /// "Done today" reads its matters in the same number of queries whether one
@@ -7945,6 +8039,37 @@ async fn an_assistants_state_is_pushed_one_computation_at_a_time_and_after_its_l
     assert!(last_touch.elapsed() >= std::time::Duration::from_millis(900));
 }
 
+#[tokio::test]
+async fn an_assistants_state_that_says_nothing_new_is_not_sent_again() {
+    let (host, w, _tmp) = hosted().await;
+    host.live.set_enabled(true);
+    let settle = || async {
+        for _ in 0..60 {
+            if host.live.test_settled(w) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the push never settled");
+    };
+    host.touch(w);
+    settle().await;
+    assert_eq!(host.live.test_sent(), 1, "the first state goes out");
+    // Touched again with nothing changed (a reply's next words): computed,
+    // not sent.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    host.touch(w);
+    settle().await;
+    assert_eq!(host.live.test_counts().0, 2, "computed again");
+    assert_eq!(host.live.test_sent(), 1, "the same state is held back");
+    // A change goes out.
+    host.live.flash(w, crate::models::personal_agent_roster::FaceState::Done);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    host.touch(w);
+    settle().await;
+    assert_eq!(host.live.test_sent(), 2, "a changed state is sent");
+}
+
 
 // ── 1.8: seeing all of codeg, the PR ladder ────────────────────────────────
 
@@ -8996,6 +9121,52 @@ async fn an_unanswered_question_goes_to_the_owner_and_shows_where_the_work_began
     assert_eq!(mirrors[0].reply_to, Some(owner.id));
     let primary_needs = super::live::db_facts(&primary.db, &primary.agent_row().await.unwrap()).await.needs;
     assert!(primary_needs.iter().any(|n| n.mirror && n.kind == "question"));
+    // Ignored on its row in Dev's activity: the card as it stands — its copy
+    // where the work began reads ignored too, on either page, and neither
+    // face waits on it.
+    let read = |bot: Option<i32>| {
+        let worker = worker.clone();
+        async move {
+            crate::commands::personal_agent::personal_agent_activity_core(&worker.db, &worker.manager, bot)
+                .await
+                .unwrap()
+        }
+    };
+    let own_row = svc::get_notice(&worker.db.conn, ask.ask_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .timeline_id
+        .unwrap();
+    let view = read(Some(w)).await;
+    let notice = view
+        .groups
+        .needs
+        .iter()
+        .find(|r| r.today.as_ref().and_then(|t| t.row_id) == Some(own_row))
+        .and_then(|r| r.notice.clone())
+        .expect("its row is its card");
+    assert_eq!(notice.id, ask.ask_id);
+    crate::commands::personal_agent::personal_agent_notice_ignore_core(
+        &worker.db,
+        notice.id,
+        crate::commands::personal_agent::NoticeIgnoreExpect {
+            phase: notice.phase.clone(),
+            updated_at: notice.updated_at,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    for bot in [Some(w), None] {
+        let view = read(bot).await;
+        assert!(view.ignored_cards.contains(&own_row) && view.ignored_cards.contains(&mirrors[0].id), "{:?}", view.ignored_cards);
+        assert!(!view.groups.needs.iter().any(|r| r.today.as_ref().and_then(|t| t.row_id) == Some(own_row)));
+    }
+    let worker_needs = super::live::db_facts(&worker.db, &worker.agent_row().await.unwrap()).await.needs;
+    assert!(!worker_needs.iter().any(|n| n.forwarded), "{worker_needs:?}");
+    let primary_needs = super::live::db_facts(&primary.db, &primary.agent_row().await.unwrap()).await.needs;
+    assert!(!primary_needs.iter().any(|n| n.mirror), "{primary_needs:?}");
     // The owner answers on the primary's page: both cards settle.
     let reply = worker
         .answer_ask(ask.ask_id, AskAnswer::Question(pick("m1", "Token")), Answerer::OwnerPage, None)
@@ -16892,6 +17063,65 @@ async fn the_assistants_suggestions_go_on_cards_and_stop_when_the_owner_says_so(
     assert!(!out.ok && out.text.contains("declined this same suggestion"), "{}", out.text);
 }
 
+/// A suggestion's row in the activity is its card: [Ignore] on the row
+/// lets go of the card itself — the conversation's card reads it ignored —
+/// and the card ignored is out of the suggestions. Listed once, a
+/// suggestion and not a card waiting on the owner.
+#[tokio::test]
+async fn ignoring_a_suggestion_lets_go_of_its_card() {
+    let (engine, _tmp) = configured().await;
+    role_assistant(&engine, "Researcher", true).await;
+    let out = call(
+        &engine,
+        "dispatch",
+        json!({
+            "mode": "chat", "title": "Look at the release notes",
+            "notes": "Summarize them.", "suggest": true,
+            "reason": "They read them every Monday.",
+        }),
+    )
+    .await;
+    assert!(out.ok, "{}", out.text);
+    let card = notice_rows(&engine)
+        .await
+        .into_iter()
+        .find(|r| data_of(r)["notice"] == "proposal")
+        .expect("its card");
+    let read = || {
+        let engine = engine.clone();
+        async move {
+            crate::commands::personal_agent::personal_agent_activity_core(&engine.db, &engine.manager, None)
+                .await
+                .unwrap()
+        }
+    };
+    let view = read().await;
+    let of_card = |r: &&super::activity_view::ActivityRow| r.today.as_ref().and_then(|t| t.row_id) == Some(card.id);
+    assert!(!view.groups.needs.iter().any(|r| of_card(&r)), "{:#?}", view.groups.needs);
+    let rows: Vec<_> = view.groups.suggestions.iter().filter(of_card).collect();
+    assert_eq!(rows.len(), 1, "{:#?}", view.groups.suggestions);
+    let notice = rows[0].notice.clone().expect("the row is its card");
+    assert_eq!(notice.id, notice_id_of(&card));
+    assert!(view.ignored_cards.is_empty());
+
+    // As the row's [Ignore] sends it.
+    crate::commands::personal_agent::personal_agent_notice_ignore_core(
+        &engine.db,
+        notice.id,
+        crate::commands::personal_agent::NoticeIgnoreExpect {
+            phase: notice.phase.clone(),
+            updated_at: notice.updated_at,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let view = read().await;
+    assert_eq!(view.ignored_cards, vec![card.id]);
+    assert!(!view.groups.suggestions.iter().any(|r| of_card(&r)), "{:#?}", view.groups.suggestions);
+    assert!(!view.groups.needs.iter().any(|r| of_card(&r)), "{:#?}", view.groups.needs);
+}
+
 #[tokio::test]
 async fn a_session_waiting_on_the_owner_gets_a_card_unless_they_are_in_it() {
     use crate::web::event_bridge::EventEmitter;
@@ -19433,6 +19663,130 @@ async fn time_machine_steps() {
         !hits_for(&host.db, "zebrafish").await.is_empty(),
         "the rest read again"
     );
+}
+
+#[test]
+fn unconfigured_personal_agent_skips_history_indexing_until_assistant_is_set_up() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(unconfigured_history_steps())
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+async fn unconfigured_history_steps() {
+    use super::history::{self, Makers};
+    use crate::db::service::personal_agent_history_service as store;
+
+    let db = crate::db::test_helpers::fresh_in_memory_db().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let host = EngineHost::new_for_test(db, tmp.path().to_path_buf());
+    let engine = host.primary();
+    let conn = &host.db.conn;
+    assert!(!host.assistants_set_up().await);
+    assert_eq!(engine.bot().await, 0);
+
+    let folder = crate::db::test_helpers::seed_folder(&host.db, "/tmp/pa-unconfigured").await;
+    let (cid, detail) = parsed_session(
+        &engine,
+        folder,
+        "Unconfigured session",
+        "search for dormant trigram index",
+        "Nothing should be indexed yet.",
+    )
+    .await;
+    board_task(
+        &engine,
+        folder,
+        "Dormant board task",
+        WorkTaskStatus::Done,
+        |_| {},
+    )
+    .await;
+
+    let makers = Makers::load(&host.db).await;
+    history::read_rows(&host.db, &host.history).await;
+    history::index_session(
+        &host.db,
+        &host.history,
+        &makers,
+        cid,
+        detail.summary.updated_at,
+        &detail,
+    )
+    .await;
+    assert!(!history::read_sessions(&host.db, &host.history, std::path::Path::new("/tmp"), None).await);
+    {
+        // The usage sync is process-wide: not alongside the usage page's tests.
+        let _serial = crate::commands::token_usage::SYNC_TESTS_SERIAL.lock().await;
+        host.sync_usage().await;
+    }
+
+    assert_eq!(
+        store::doc_count(conn).await.unwrap(),
+        0,
+        "no FTS docs should be written before a primary assistant is set up"
+    );
+    assert!(!store::has_docs(conn, "session", cid).await.unwrap());
+    assert!(!store::has_source(conn, "task").await.unwrap());
+
+    // Once the owner sets up a primary assistant, indexing activates immediately.
+    engine
+        .save(PersonalAgentDraft {
+            agent_config: Some(brain(AgentType::ClaudeCode)),
+            locale: Some("en".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(host.assistants_set_up().await);
+    assert!(engine.bot().await > 0);
+
+    history::read_rows(&host.db, &host.history).await;
+    history::index_session(
+        &host.db,
+        &host.history,
+        &makers,
+        cid,
+        detail.summary.updated_at,
+        &detail,
+    )
+    .await;
+    assert!(store::has_docs(conn, "session", cid).await.unwrap());
+    assert!(store::has_source(conn, "task").await.unwrap());
+
+    let found = history::search(
+        &host.db,
+        None,
+        &history::Query {
+            text: "dormant trigram".into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(found.hits.iter().any(|h| h.source == "session" && h.ref_id == cid));
+
+    // Deleting the primary assistant clears the session/task index on tidy
+    // and returns background indexing to dormant.
+    let primary_id = engine.bot().await;
+    engine
+        .delete_bot(primary_id, &BotDeleteOptions::default(), None)
+        .await
+        .unwrap();
+    assert!(!host.assistants_set_up().await);
+    assert_eq!(engine.bot().await, 0);
+    history::tidy(&host.db, &host.history).await;
+    assert_eq!(store::doc_count(conn).await.unwrap(), 0);
+    assert!(!store::has_source(conn, "session").await.unwrap());
+    assert!(!store::has_source(conn, "task").await.unwrap());
 }
 
 // ── 2.11 the profile and the weekly review ──────────────────────────────────
@@ -26053,3 +26407,7 @@ fn an_id_is_read_with_its_own_mark_only() {
         assert_eq!(marked_id(&given, 'd'), None, "{given}");
     }
 }
+
+/// Guidance for work under way (`guide`).
+#[path = "tests_guide.rs"]
+mod guide_tests;

@@ -118,6 +118,7 @@ import type {
   WorkTaskDraft,
   WorkTaskEvent,
   WorkTaskFolderSettings,
+  WorkTaskGuideDelivery,
   WorkTaskTemplate,
   WorkTaskUncommittedFile,
   ConversationSummary,
@@ -208,6 +209,8 @@ import type {
   GitCommitResult,
   CommitMessageSettings,
   GeneratedCommitMessage,
+  GeneratedPrText,
+  PrTextSettings,
   GitRemote,
   GitStashEntry,
   PreflightResult,
@@ -5382,7 +5385,11 @@ export async function workTaskDeliverPr(
   commitMessage?: string,
   /** The run the asking dialog showed: a task run again since is refused.
    *  Omitted: the run in review now. */
-  expectRunSeq?: number
+  expectRunSeq?: number,
+  /** The description of a pull request this delivery opens, as the user
+   *  approved it; codeg's closing references and provenance follow it.
+   *  Omitted (or blank): only those, as every delivery always had. */
+  prBody?: string
 ): Promise<string> {
   return getTransport().call("work_task_deliver_pr", {
     id,
@@ -5393,13 +5400,121 @@ export async function workTaskDeliverPr(
     ...(closes === undefined ? {} : { closes }),
     ...(commitMessage === undefined ? {} : { commitMessage }),
     ...(expectRunSeq === undefined ? {} : { expectRunSeq }),
+    ...(prBody === undefined ? {} : { prBody }),
   })
+}
+
+/**
+ * Have an agent write the title and description of the pull request a task's
+ * delivery opens, from the task, the issues it came from, its rounds and its
+ * diff. Runs as long as the agent takes, like `gitGenerateCommitMessage`;
+ * stop it with `workTaskGeneratePrTextCancel(requestId)`. Nothing is stored:
+ * the answer is the dialog's to show and the user's to deliver.
+ */
+export async function workTaskGeneratePrText(params: {
+  requestId: string
+  taskId: number
+  expectRunSeq: number | null
+  /** The issues ticked in the dialog, while the task's closing list is not
+   *  fixed yet. */
+  closes: number[] | null
+  /** The delivery will commit the worktree's leftovers too. */
+  includeUncommitted: boolean
+  draft: boolean
+  titleHint: string | null
+  bodyHint: string | null
+}): Promise<GeneratedPrText> {
+  return getTransport().call(
+    "work_task_generate_pr_text",
+    {
+      requestId: params.requestId,
+      taskId: params.taskId,
+      expectRunSeq: params.expectRunSeq,
+      closes: params.closes,
+      includeUncommitted: params.includeUncommitted,
+      draft: params.draft,
+      titleHint: params.titleHint,
+      bodyHint: params.bodyHint,
+    },
+    { timeoutMs: 30 * 60_000 }
+  )
+}
+
+/** Stop the generation started under `requestId` (a no-op once it ended). */
+export async function workTaskGeneratePrTextCancel(
+  requestId: string
+): Promise<void> {
+  return getTransport().call("work_task_generate_pr_text_cancel", {
+    requestId,
+  })
+}
+
+/** A project folder's own pull request text settings — `null` while it
+ *  follows the global ones — or with `folderId` null the global settings. */
+export async function getPrTextSettings(
+  folderId: number | null
+): Promise<PrTextSettings | null> {
+  return getTransport().call("get_pr_text_settings", { folderId })
+}
+
+/** Save a project folder's own settings, or with `folderId` null the global
+ *  ones. */
+export async function setPrTextSettings(
+  folderId: number | null,
+  settings: PrTextSettings
+): Promise<PrTextSettings> {
+  return getTransport().call("set_pr_text_settings", { folderId, settings })
+}
+
+/** Drop a project folder's own settings: it follows the global ones again. */
+export async function deletePrTextSettings(folderId: number): Promise<void> {
+  return getTransport().call("delete_pr_text_settings", { folderId })
 }
 
 /** Stop waiting for the background work a running task's agent left going
  *  and settle the task now; whatever is still running is stopped with it. */
 export async function workTaskStopBackgroundWait(id: number): Promise<void> {
   return getTransport().call("work_task_stop_background_wait", { id })
+}
+
+/**
+ * Send guidance ("引导") to a running task's agent, into the task's own live
+ * session, at once — no cancel and re-queue. The agent gets it in its current
+ * turn when it can take it there, otherwise the turn is stopped and it goes
+ * out as a new one; the task keeps running either way. Resolves once it went
+ * out, to how. `blocks` are the composer's out-of-band attachments (images,
+ * pasted bytes).
+ */
+export async function workTaskGuide(
+  id: number,
+  text: string,
+  blocks?: PromptInputBlock[] | null,
+  /** The run it was written for: a task run again since is refused. */
+  expectRunSeq?: number
+): Promise<WorkTaskGuideDelivery> {
+  return getTransport().call("work_task_guide", {
+    id,
+    text,
+    blocks: stripUploadedTaskBlocks(blocks),
+    ...(expectRunSeq === undefined ? {} : { expectRunSeq }),
+  })
+}
+
+/**
+ * Add a note for the next run of a task waiting to run again (to do / queued)
+ * — guidance that found the run over and the task re-queued. The next launch
+ * gives it to the agent after the note the task was re-queued with.
+ */
+export async function workTaskAddNote(
+  id: number,
+  text: string,
+  blocks?: PromptInputBlock[] | null
+): Promise<void> {
+  return getTransport().call("work_task_add_note", {
+    id,
+    text,
+    blocks: stripUploadedTaskBlocks(blocks),
+  })
 }
 
 /** Withdraw a merge waiting in the project's queue; the task stays in review. */

@@ -2118,6 +2118,59 @@
       "loadFailed": "No se pudieron cargar los ajustes"
     }
   },
+  "PrTextGeneration": {
+    "generate": "Generar el título y la descripción de la pull request",
+    "generateMr": "Generar el título y la descripción de la merge request",
+    "stop": "Detener la generación ({seconds} s)",
+    "unavailable": "No disponible ahora",
+    "settings": "Ajustes de generación de título y descripción",
+    "replaceConfirm": "¿Reemplazar lo que escribiste por un título y una descripción generados?",
+    "replace": "Reemplazar",
+    "generatedBy": "Escrito por {agent}",
+    "notes": {
+      "commentsUnavailable": "no se pudieron leer los comentarios de los issues",
+      "diffTrimmed": "el diff se acortó para que quepa",
+      "contextTrimmed": "se omitieron algunos comentarios o rondas para que quepa"
+    },
+    "toasts": {
+      "failed": "No se pudieron generar el título y la descripción",
+      "openSettings": "Ajustes"
+    },
+    "errors": {
+      "noChanges": "No hay cambios que describir.",
+      "noAgent": "No hay ningún agente que lo escriba. Elige uno en los ajustes de generación.",
+      "emptyAnswer": "La respuesta del agente no tenía título.",
+      "cancelled": "Se detuvo la generación.",
+      "notInReview": "La tarea ya no está en revisión.",
+      "ranAgain": "La tarea se volvió a ejecutar después de abrir este diálogo. Ciérralo y vuelve a abrirlo.",
+      "worktreeGone": "El worktree de la tarea ya no existe, así que no hay cambios que leer."
+    },
+    "dialog": {
+      "title": "Generación del texto de la pull request",
+      "description": "El botón de generar del diálogo de entrega de una tarea hace que un agente escriba el título y la descripción de la pull request a partir de la tarea, los issues de origen, cómo fueron sus rondas y sus cambios. Se ejecuta en una sesión aparte que nunca aparece en tu lista de sesiones; revisas el resultado antes de publicar nada.",
+      "scope": "Ámbito",
+      "scopeGlobal": "Todas las carpetas (valores globales)",
+      "scopeGlobalHint": "Las carpetas sin ajustes propios usan estos valores globales.",
+      "source": "Configuración",
+      "sourceGlobal": "Valores globales",
+      "sourceCustom": "Personalizada",
+      "sourceGlobalFollow": "Sigue los ajustes globales: los cambios allí se aplican aquí automáticamente.",
+      "sourceCustomHint": "Guarda los ajustes propios de esta carpeta; deja de seguir los globales.",
+      "pinAgent": "Usar un agente concreto",
+      "pinAgentHint": "Este agente escribe todos los títulos y descripciones, con las opciones de abajo.",
+      "followSessionHint": "Desactivado: lo escribe el agente con el que se ejecutó la tarea, con las mismas opciones; si no, el agente predeterminado de la carpeta.",
+      "includeIssueComments": "Leer los comentarios de los issues",
+      "includeIssueCommentsHint": "En una tarea creada a partir de issues, lee también sus últimos comentarios en la forja, con la cuenta de la tarea.",
+      "autoGenerate": "Generar al abrir el diálogo",
+      "autoGenerateHint": "Escribe el título y la descripción en cuanto aparece un diálogo de entrega que abre una pull request con la descripción vacía.",
+      "instructions": "Instrucciones",
+      "instructionsHint": "Se añaden a cada solicitud y prevalecen sobre las reglas integradas (como seguir la plantilla del repositorio).",
+      "instructionsPlaceholder": "p. ej. Escribe en español. Pon el número de ticket en el título. Enumera los pasos de migración.",
+      "save": "Guardar",
+      "cancel": "Cancelar",
+      "loadFailed": "No se pudieron cargar los ajustes"
+    }
+  },
   "MergePage": {
     "title": "Resolver conflictos",
     "invalidFolderId": "ID de carpeta no válido",
@@ -2450,7 +2503,7 @@
       "noActiveSessionHint": "Abre una sesión o inicia una nueva para ver aquí sus detalles, su plan y sus mensajes.",
       "draftTitle": "Nueva sesión",
       "draftWaiting": "Esperando el primer mensaje",
-      "draftHint": "Cuando envíes el primer mensaje, aquí aparecerán el ID de la sesión, el plan del agente y la navegación de mensajes.",
+      "draftHint": "Cuando envíes el primer mensaje, aquí aparecerán el ID de la sesión, el plan del agente y la navegación de mensajes, y podrás hacer preguntas sobre la sesión.",
       "title": "Detalles de la sesión",
       "subtitle": "Metadatos de la sesión y uso de tokens",
       "fieldTitle": "Título",
@@ -2496,8 +2549,10 @@
       "converted": "Convertida en conversación normal",
       "convertFailed": "No se pudo convertir la conversación",
       "drawerTitle": "Conversación de pregunta",
-      "drawerDescription": "Una conversación aparte abierta desde una selección de esta conversación",
-      "pendingFirstMessage": "Tu pregunta espera a que el agente esté listo. Vuelve a hacerlo para descartarla."
+      "drawerDescription": "Una conversación aparte con una pregunta sobre esta conversación",
+      "pendingFirstMessage": "Tu pregunta espera a que el agente esté listo. Vuelve a hacerlo para descartarla.",
+      "askThis": "Preguntar sobre esta sesión…",
+      "askThisPlaceholder": "Pregunta sobre esta sesión…"
     },
     "checkConversations": {
       "title": "Conversaciones de comprobación",
@@ -6481,6 +6536,35 @@
     "actionRespondHint": "Abre la conversación para atender la solicitud de permiso, la pregunta o el plan del agente",
     "actionStopBackgroundWait": "Dejar de esperar",
     "actionStopBackgroundWaitHint": "Cerrar la tarea ahora sin esperar su trabajo en segundo plano; lo que siga en ejecución se detiene",
+    "actionGuide": "Guiar",
+    "actionGuideHint": "Envía al agente en ejecución más información o una corrección, sin detener la tarea",
+    "guideDialogDescription": "Se envía a la propia sesión de la tarea, al momento: entra en el turno actual del agente si puede tomarlo ahí y, si no, ese turno se detiene y sale como uno nuevo. La tarea sigue en marcha.",
+    "guidePlaceholder": "Añade información o corrige el rumbo…",
+    "guideSentSteered": "Entregado en el turno actual del agente",
+    "guideSentNewTurn": "Enviado al agente como un turno nuevo; la tarea sigue en marcha",
+    "guideStateOtherRun": "La tarea ya empezó una nueva ejecución; esta orientación se escribió para la anterior. ¿Enviarla a la ejecución actual?",
+    "guideStateStarting": "La tarea está iniciando una nueva ejecución; envíalo en un momento. Lo que escribiste se conserva.",
+    "guideStateWaiting": "La tarea se reencoló y aún no ha empezado. Esta orientación irá con su próxima ejecución como nota añadida.",
+    "guideStateReview": "El agente terminó su turno y la tarea está por revisar. Puedes enviar esta orientación para continuar.",
+    "guideStateMergeQueued": "La tarea está por revisar y en la cola de fusión. Sal de la cola de fusión para continuar con ella.",
+    "guideStateMerging": "La tarea se está fusionando, así que ahora no se puede enviar nada. Lo que escribiste se conserva.",
+    "guideStateFailed": "La tarea falló. Puedes enviar esta orientación como nota para reintentar.",
+    "guideStateCanceled": "La tarea se canceló. Puedes enviar esta orientación como nota para reencolar.",
+    "guideStateDone": "La tarea está terminada, así que la orientación ya no le llega. Lo que escribiste se conserva: cópialo para usarlo en otro sitio.",
+    "guideStateArchived": "La tarea está archivada, así que la orientación ya no le llega. Lo que escribiste se conserva: cópialo para usarlo en otro sitio.",
+    "guideStateGone": "La tarea ya no está en el tablero, así que la orientación ya no le llega. Lo que escribiste se conserva: cópialo para usarlo en otro sitio.",
+    "guideSendCurrentRun": "Enviar a la ejecución actual",
+    "guideSendNote": "Añadir a la próxima ejecución",
+    "guideSendFollowUp": "Enviar para continuar",
+    "guideSendRetry": "Enviar como reintento",
+    "guideSendRequeue": "Enviar y reencolar",
+    "guideSentFollowUp": "Enviado para continuar",
+    "guideSentRetry": "Enviado como reintento",
+    "guideSentRequeue": "Reencolada: la orientación irá con su próxima ejecución",
+    "guideSentNote": "Añadido a las notas de la próxima ejecución",
+    "guideCopy": "Copiar texto",
+    "guideCopied": "Copiado",
+    "guideClose": "Cerrar",
     "awaitingInputHint": "El agente está en pausa a la espera de que atiendas una solicitud de permiso, respondas una pregunta o revises un plan. Responde en la conversación y la tarea seguirá sola.",
     "actionRetry": "Reintentar",
     "actionRequeue": "Reencolar",
@@ -6569,6 +6653,7 @@
     "phaseReturn": "Continuación",
     "phaseMerge": "Fusión",
     "phaseCompact": "Compactación de contexto",
+    "phaseGuide": "Indicación",
     "titleLabel": "Título",
     "titlePlaceholder": "¿Qué hay que hacer?",
     "promptLabel": "Descripción de la tarea",
@@ -6724,6 +6809,8 @@
     "eventContextCompact": "Compactación de contexto",
     "eventBackgroundWait": "Esperando trabajo en segundo plano",
     "eventBackgroundWaitEnd": "Fin de la espera en segundo plano",
+    "eventGuide": "Indicación",
+    "eventGuideAssistant": "Indicación de tu asistente",
     "eventUserAction": "Acción del usuario",
     "eventDiffStat": "Instantánea de cambios",
     "eventForgeWriteback": "Comentario publicado en el elemento",
@@ -6749,10 +6836,27 @@
     "deliverPrClosesFixed": "Se fijó en la primera entrega de esta tarea; para cambiarla, edita la descripción del pull request en la forja.",
     "deliverPrClosesFixedMr": "Se fijó en la primera entrega de esta tarea; para cambiarla, edita la descripción del merge request en la forja.",
     "deliverPrRemoteLoading": "Leyendo el remoto del proyecto…",
-    "deliverPrRemoteFailed": "No se pudo leer el remoto del proyecto. Inténtalo de nuevo en un momento.",
-    "deliverPrRemoteUnsupported": "El origin de este proyecto no está en GitHub, GitLab ni Gitea, así que no hay dónde abrir un pull request.",
+    "deliverPrRemoteMissingDescription": "Este proyecto aún no tiene un remoto origin, así que no se puede abrir un pull request.",
+    "deliverPrRemoteUnsupportedDescription": "El origin de este proyecto está en {host}, que codeg no reconoce como GitHub, GitLab ni Gitea, así que no se puede abrir un pull request.",
+    "deliverPrRemoteFailedDescription": "No se pudo leer el remoto del proyecto, así que todavía no se puede abrir un pull request.",
+    "deliverPrRemoteStepAddOrigin": "Añade un origin en la carpeta del proyecto:",
+    "deliverPrRemoteSetUrlHint": "¿Ya hay un origin que apunta a otro sitio? Usa",
+    "deliverPrRemoteStepAddAccount": "Si {host} es un GitHub, GitLab o Gitea propio, añade una cuenta para él en los ajustes de Control de versiones.",
+    "deliverPrRemoteStepCheckGit": "Comprueba que la carpeta del proyecto sigue ahí y que git funciona.",
+    "deliverPrRemoteStepRecheck": "Vuelve aquí —se comprueba de nuevo solo— o pulsa «Comprobar de nuevo».",
+    "deliverPrRemoteOpenSettings": "Abrir ajustes de Control de versiones",
+    "deliverPrRemoteUrlPlaceholder": "url-del-repositorio",
+    "deliverPrRemoteChecking": "Comprobando…",
+    "deliverPrRemoteCopy": "Copiar «{command}»",
+    "deliverPrClose": "Cerrar",
+    "deliverPrRemoteRecheck": "Comprobar de nuevo",
     "deliverPrTitleLabel": "Título del pull request",
     "deliverPrTitleLabelMr": "Título del merge request",
+    "deliverPrBodyLabel": "Descripción de la pull request",
+    "deliverPrBodyLabelMr": "Descripción de la merge request",
+    "deliverPrBodyPlaceholder": "Qué cambió, por qué y cómo se verificó. Déjala vacía para usar solo las referencias que añade codeg.",
+    "deliverPrBodyPreview": "Vista previa de la descripción completa",
+    "deliverPrBodyPreviewMr": "Vista previa de la descripción completa",
     "deliverPrDraft": "Abrir como borrador",
     "deliverPrMarkDone": "Marcar la tarea como completada tras entregar",
     "deliverPrKeepOpenHint": "La tarea sigue por revisar. Tras otra ronda, volver a entregar envía al mismo pull request.",
@@ -10369,7 +10473,7 @@
       "taskNotStarted": "Esta tarea aún no ha empezado. Su conversación aparecerá aquí en cuanto empiece.",
       "taskGone": "No se encuentra esta tarea; puede que se haya eliminado.",
       "retry": "Reintentar",
-      "handTo": "Pasar a {name}",
+      "handTo": "Pasar al asistente",
       "viewSession": "Ver sesión",
       "merge": "Fusionar",
       "mergeTo": "Fusionar en {base}",
@@ -10379,8 +10483,8 @@
       "mergeMr": "Fusionar MR",
       "openPr": "Abrir PR",
       "openMr": "Abrir MR",
-      "nudge": "Volver a preguntar",
-      "rehand": "Que {name} lo haga otra vez",
+      "nudge": "Pedir avances",
+      "rehand": "Que el asistente lo haga otra vez",
       "toast": {
         "retried": "Empezó de nuevo",
         "handed": "Pasado a {name}",
@@ -11392,7 +11496,9 @@
       "resent": "Enviado de nuevo",
       "merged": "Incorporado a la respuesta en curso",
       "received": "Recibido",
-      "mentioned": "Mencionaste «{keyword}» — recordatorio: {text}"
+      "mentioned": "Mencionaste «{keyword}» — recordatorio: {text}",
+      "showMore": "Mostrar más",
+      "showLess": "Mostrar menos"
     },
     "quote": {
       "you": "Tú",
@@ -11469,6 +11575,9 @@
     },
     "dispatchCard": {
       "continue": "Continuar: {title}",
+      "guidedSteered": "Indicado (en el turno en curso): {title}",
+      "guidedNewTurn": "Indicado (como su siguiente turno): {title}",
+      "guidedRunNote": "Anotado para su ejecución: {title}",
       "notSent": "No enviado",
       "more": "{count} más",
       "doneWhen": "Hecho cuando",
@@ -11477,7 +11586,8 @@
       "ownerWords": "Palabras del propietario",
       "notes": "Notas",
       "handoffPending": "Requisito actualizado · en camino",
-      "staleResult": "Terminado con una versión anterior del requisito"
+      "staleResult": "Terminado con una versión anterior del requisito",
+      "followupText": "Seguimiento"
     },
     "event": {
       "acceptanceEvidence": "Pruebas de la aceptación",
@@ -11502,6 +11612,12 @@
         "failed": "Falló el reintento automático: {error}",
         "asked": "Se te preguntó si reintentarlo",
         "exhausted": "{max, plural, one {Ya se reintentó # vez: te toca decidir} other {Ya se reintentó # veces: te toca decidir}}"
+      },
+      "line": {
+        "report": "Informe del trabajo: {title}",
+        "check": "Revisión de aceptación: {title}",
+        "checkRound": "Revisión de aceptación · ronda {round}: {title}",
+        "accepted": "Aceptación: {verdict}"
       }
     },
     "overview": {
@@ -11651,7 +11767,7 @@
       "from": "Mensaje de <peer></peer>",
       "sentToName": "Mensaje enviado a {name}",
       "fromName": "Mensaje de {name}",
-      "exchanged": "{count, plural, one {# mensaje} other {# mensajes}} con {names}",
+      "exchanged": "{count, plural, one {# mensaje} other {# mensajes}} con <names></names>",
       "state": {
         "stopped": "retirado",
         "looped": "detenido: daba vueltas",
@@ -12208,8 +12324,45 @@
       "queued": "en cola para fusionar",
       "routineRunning": "En marcha",
       "routineLast": "Última ejecución: {outcome}",
-      "fold": "Ocultar detalles",
-      "unfold": "Mostrar detalles",
+      "routineKind": "Rutina",
+      "routineOn": "Activa",
+      "routineRecent": "{count, plural, one {Última ejecución} other {Últimas # ejecuciones}}",
+      "routineWhat": "Qué hace",
+      "more": "Más acciones",
+      "act": {
+        "stopWork": "Detener el trabajo",
+        "undoDone": "Deshacer hecho",
+        "undoChange": "Deshacer el cambio",
+        "runNow": "Ejecutar ahora",
+        "pauseRoutine": "Pausar la rutina",
+        "resumeRoutine": "Reanudar la rutina",
+        "deleteRoutine": "Eliminar la rutina"
+      },
+      "openWhat": {
+        "task": "Tarea del tablero",
+        "session": "Su sesión",
+        "work": "Sesión del trabajo",
+        "message": "Mensaje original",
+        "assistant": "Conversación del asistente",
+        "routine": "Editar la rutina"
+      },
+      "kindTask": "Tarea pendiente",
+      "views": {
+        "check": "Comprobación de aceptación",
+        "reminder": "Tarjeta del recordatorio",
+        "pr": "Página de la pull request",
+        "mr": "Página de la merge request"
+      },
+      "detailsWhat": {
+        "work": "Detalles del trabajo",
+        "matter": "Detalles del asunto",
+        "runs": "Historial de ejecuciones",
+        "other": "Detalles"
+      },
+      "detailsRan": "Ejecutado por",
+      "detailsError": "Error",
+      "detailsMatter": "El asunto",
+      "detailsOnDone": "Al terminar",
       "viewReminder": "Ver el recordatorio",
       "viewCheck": "Ver la sesión de aceptación",
       "openTask": "Abrir la tarea",
@@ -12245,8 +12398,8 @@
         "review_slow": "{days} d esperando revisión"
       },
       "stop": {
-        "task": "Detener",
-        "turn": "Detener el turno de {name}"
+        "task": "Detener el trabajo",
+        "turn": "Detener este turno"
       },
       "ask": {
         "approvePlan": "Aprobar el plan",
@@ -12263,7 +12416,10 @@
       "back": {
         "line": "Desde la actividad · {count, plural, one {# más te espera} other {# más te esperan}}",
         "go": "Volver a la actividad"
-      }
+      },
+      "ignored": "Ignorado",
+      "showActions": "Mostrar sus botones",
+      "hideActions": "Ocultar sus botones"
     },
     "today": {
       "title": "Hoy",
@@ -12612,10 +12768,7 @@
       "look": "Ver",
       "again": "Hacerlo de nuevo",
       "letBe": "Dejarlo así",
-      "open": "Ver en {site}",
-      "ignored": "Ignorado",
-      "showActions": "Mostrar sus botones",
-      "hideActions": "Ocultar sus botones"
+      "open": "Ver en {site}"
     },
     "pr": {
       "event": {
@@ -13277,18 +13430,18 @@
     },
     "matter": {
       "act": {
-        "done": "Hecho",
+        "done": "Marcar como hecho",
         "doneThis": "Hecho esta vez",
         "doneEarly": "Hecho antes",
         "skipThis": "Omitir esta vez",
         "merged": "Fusionado",
         "ack": "Entendido",
-        "snooze": "Posponer",
+        "snooze": "Recordar más tarde",
         "setTime": "Poner hora",
         "in15m": "En 15 min",
         "in1h": "En 1 hora",
         "tomorrow": "Mañana por la mañana",
-        "handOver": "Pasar a {name}",
+        "handOver": "Pasar al asistente",
         "answer": "Responder",
         "drop": "Ya no hace falta",
         "stop": "Dejar de recordar",

@@ -51,7 +51,10 @@ vi.mock("./session-details-insights", () => ({
   },
 }))
 
-vi.mock("@/contexts/aux-panel-context", () => ({ useAuxPanelContext: vi.fn() }))
+vi.mock("@/contexts/aux-panel-context", () => ({
+  useAuxPanelContext: vi.fn(),
+  useOptionalAuxPanelContext: () => null,
+}))
 vi.mock("@/contexts/tab-context", () => ({ useTabStore: vi.fn() }))
 vi.mock("@/stores/conversation-runtime-store", () => ({
   useConversationRuntimeStore: vi.fn(),
@@ -394,7 +397,10 @@ describe("SessionDetailsTab", () => {
       ["Folder", "codeg"],
     ])
     expect(getByText("codeg")).toHaveAttribute("title", "/work/codeg")
-    // The sections to come, and when.
+    // The sections to come, and when — asking among them, with nothing yet
+    // to ask about.
+    expect(getByText("Ask conversations")).toBeTruthy()
+    expect(queryByText("Ask about this session…")).toBeNull()
     expect(getByText(/Once you send the first message/)).toBeTruthy()
     expect(queryByText("No active session")).toBeNull()
     expect(queryByTestId("session-insights")).toBeNull()
@@ -442,6 +448,14 @@ describe("SessionDetailsTab", () => {
     expect(lastInsightsProps()).toEqual({
       conversationId: 7,
       dbConversationId: 7,
+      // A question asked from the panel starts on the conversation's agent,
+      // in its folder.
+      askTarget: {
+        agentType: "claude_code",
+        folderId: 1,
+        workingDir: "/work/codeg",
+        title: "Fix the login flow",
+      },
       active: true,
     })
   })

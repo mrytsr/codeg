@@ -73,6 +73,7 @@ function renderCard(
     onEdit: noop,
     onSchedule: noop,
     onStopBackgroundWait: noop,
+    onGuide: noop,
     ...handlers,
   }
   return render(
@@ -110,6 +111,27 @@ describe("TaskCard review primary", () => {
 
     expect(screen.getByRole("button", { name: "Merge" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Complete" })).toBeNull()
+  })
+
+  it("offers the pull request right beside the merge", async () => {
+    const onDeliverPr = vi.fn()
+    renderCard(task({ files_changed: 3, additions: 20, deletions: 1 }), {
+      onDeliverPr,
+    })
+
+    const merge = screen.getByRole("button", { name: "Merge" })
+    const pr = screen.getByRole("button", { name: "Open pull request" })
+    // Next to it, before the round secondaries.
+    expect(merge.nextElementSibling).toBe(pr)
+    await userEvent.click(pr)
+    expect(onDeliverPr).toHaveBeenCalledTimes(1)
+  })
+
+  it("offers no pull request where there is nothing to merge", () => {
+    renderCard(task({ files_changed: 0 }))
+    expect(
+      screen.queryByRole("button", { name: "Open pull request" })
+    ).toBeNull()
   })
 
   it("says a queued task is waiting, and offers only the way out of the queue", async () => {
